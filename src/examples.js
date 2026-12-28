@@ -59,6 +59,49 @@ loop:
     addi x4, x0, 1      # fast, finishes first
     addi x5, x0, 2      # fast, finishes first
 `},
+{g:'Hazards',name:'Read after write: wait for the value',cyc:4,tip:'Each add needs the one before it, so they run one at a time.',src:`    li   x1, 4          # x1 = 4
+    add  x2, x1, x1     # needs x1: waits for the li
+    add  x3, x2, x2     # needs x2: waits again
+    add  x4, x3, x3     # needs x3: x4 = 32
+`},
+{g:'Hazards',name:'Write after read: rename keeps the old value',cyc:5,tip:'The li writes x2 while the add still needs the old x2. Renaming gives each its own physical register.',src:`    li   x1, 40
+    li   x2, 4
+    div  x3, x1, x2     # slow: x3 = 10, takes 8 cycles
+    add  x4, x3, x2     # reads the old x2 (4), waits for the divide
+    li   x2, 3          # writes x2 while the add still needs the old one
+    mul  x5, x2, x2     # uses the new x2: x5 = 9
+    mul  x6, x5, x2     # x6 = 27
+`},
+{g:'Hazards',name:'Write after write: the newer value wins',cyc:5,tip:'x3 is written twice and the second write finishes first. The register map makes the later one the real x3.',src:`    li   x1, 30
+    li   x2, 5
+    div  x3, x1, x2     # slow: x3 = 6
+    li   x3, 2          # writes x3 again, and finishes first
+    mul  x4, x3, x3     # uses the newer x3: x4 = 4
+    mul  x5, x4, x3     # x5 = 8
+`},
+{g:'Hazards',name:'Reuse one register many times',cyc:4,tip:'Every write to x5 gets a fresh physical register, so the multiplies don’t wait for each other.',src:`# x5 is reused for each multiply, but every
+# copy gets its own physical register.
+    li   x1, 2
+    mul  x5, x1, x1     # x5 = 4
+    add  x6, x5, x0     # x6 = 4
+    mul  x5, x1, x1     # x5 again
+    add  x6, x6, x5     # x6 = 8
+    mul  x5, x1, x1     # x5 again
+    add  x6, x6, x5     # x6 = 12
+`},
+{g:'Hazards',name:'Renaming across loop passes',cyc:10,tip:'Each pass reuses x3 and x4, but gets new physical registers, so passes overlap.',src:`# Each pass uses the same registers, so renaming
+# lets the next pass start before this one ends.
+.data 0x100 1 2 3 4
+    li   x1, 0x100
+    li   x2, 4
+loop:
+    lw   x3, 0(x1)      # same x3 every pass
+    mul  x4, x3, x3     # same x4 every pass
+    add  x5, x5, x4     # sum of squares: x5 = 30
+    addi x1, x1, 4
+    addi x2, x2, -1
+    bne  x2, x0, loop
+`},
 {g:'Hazards',name:'Register renaming',cyc:6,tip:'x1 is written twice. Rename points the second x1 at a fresh physical register (watch the Register map), so "li x1, 5" and the addi go ahead while the divide still reads the old x1.',src:`# x1 is reused for an unrelated value. Without renaming,
 # the second li would have to wait for the divide to read x1.
     li   x1, 100

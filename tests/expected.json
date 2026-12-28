@@ -167,6 +167,111 @@
    0
   ]
  },
+ "Read after write: wait for the value": {
+  "cycles": 10,
+  "done": true,
+  "regs": [
+   4,
+   8,
+   16,
+   32,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Write after read: rename keeps the old value": {
+  "cycles": 21,
+  "done": true,
+  "regs": [
+   40,
+   3,
+   10,
+   14,
+   9,
+   27,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Write after write: the newer value wins": {
+  "cycles": 21,
+  "done": true,
+  "regs": [
+   30,
+   5,
+   2,
+   4,
+   8,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Reuse one register many times": {
+  "cycles": 13,
+  "done": true,
+  "regs": [
+   2,
+   0,
+   0,
+   0,
+   4,
+   12,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Renaming across loop passes": {
+  "cycles": 35,
+  "done": true,
+  "regs": [
+   272,
+   0,
+   4,
+   16,
+   30,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
  "Register renaming": {
   "cycles": 16,
   "done": true,
