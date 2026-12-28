@@ -9,9 +9,10 @@ const WANT = { // stage-note text an example must produce at some cycle
   'Out of order: skip a slow divide': /out-of-order execution/, 'One divider: wait for the unit': /busy|not pipelined/i,
   'Reorder buffer fills up': /reorder buffer is full/, 'Out of physical registers': /No free physical/,
   'Divide by zero, with a handler': /raised an exception/, 'Bad memory address': /raised an exception/,
-  'Store, then load (forwarding)': /took the value from store/, 'Branch misprediction': /guessed wrong/,
+  'Store, then load (forwarding)': /took the value .*from store/, 'Branch misprediction': /guessed wrong/,
   'Equality branch checked in decode': /decode checks the branch/,
-  'Unconditional jump': /decode sees that it is a jump/, 'Branch target buffer learns a jump': /is in the branch target buffer, so fetch continues/,
+  'Unconditional jump': /decode sees that it is a jump/, 'Function call and return': /pops 0x[0-9a-f]+ off the return address stack/,
+  'Nested calls overflow the stack': /guessed wrong/, 'Cache hits and misses': /L1 hit in set .*read 8/, 'Branch target buffer learns a jump': /is in the branch target buffer, so fetch continues/,
 };
 (async () => {
   const b = await chromium.launch(), pg = await b.newPage({ viewport: { width: 1300, height: 900 } });

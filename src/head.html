@@ -142,6 +142,8 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .dp rect{fill:none;stroke:var(--mut);stroke-dasharray:3 2}
 .dp text{fill:var(--mut)}
 .hl.nwb{fill:var(--accs)}
+.cev{font-size:11.5px}
+.rc{fill:none;stroke:var(--ln)}.rc.pa{fill:var(--soft)}.rc.rnew{fill:var(--accs)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
 .legend i{display:inline-block;vertical-align:middle;margin-right:6px}
 .under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
@@ -242,6 +244,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <tbody>
       <tr><td><code>add sub and or xor slt sll</code><br><code>addi slli li</code></td><td>Integer ALU (×2)</td><td class="n">1</td><td>Two can run each cycle, one in each integer unit.</td></tr>
       <tr><td><code>beq bne blt bge j</code></td><td>Integer ALU</td><td class="n">1</td><td>A wrong guess is found at write back and fetch is redirected. With “Check beq / bne in: Decode”, <code>beq</code> and <code>bne</code> are checked in decode when both values are already known.</td></tr>
+      <tr><td><code>call ret</code></td><td>Integer ALU</td><td class="n">1</td><td><code>call</code> writes the return address into <code>x1</code>. Fetch guesses where a <code>ret</code> goes back to with the return address stack; a wrong guess is found when the <code>ret</code> executes.</td></tr>
       <tr><td><code>mul</code></td><td>Multiply / divide</td><td class="n">3</td><td>Pipelined: a new <code>mul</code> can start every cycle.</td></tr>
       <tr><td><code>div</code></td><td>Multiply / divide</td><td class="n">8</td><td><b>Not pipelined</b>: the unit is busy for all 8 cycles, so the next <code>mul</code> or <code>div</code> waits. Dividing by zero raises an exception.</td></tr>
       <tr><td><code>lw</code>, L1 hit</td><td>Load / store</td><td class="n">3</td><td>1 cycle to compute the address, 2 to read the cache.</td></tr>
@@ -257,7 +260,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <h2>Program</h2>
     <textarea id="src" spellcheck="false" aria-label="Assembly program"></textarea>
     <ul class="err" id="err"></ul>
-    <p class="isa" style="margin-top:12px">Registers <code>x0</code>–<code>x15</code> (<code>x0</code> is always 0). Instructions: <code>add sub and or xor slt sll mul div</code> <code>rd, rs1, rs2</code> · <code>addi slli</code> <code>rd, rs1, imm</code> · <code>li rd, imm</code> · <code>lw rd, off(rs1)</code> · <code>sw rs2, off(rs1)</code> · <code>beq bne blt bge rs1, rs2, label</code> · <code>j label</code>. Put words in memory with <code>.data 0x100 5 6 7</code>. Comments start with <code>#</code>.</p>
+    <p class="isa" style="margin-top:12px">Registers <code>x0</code>–<code>x15</code> (<code>x0</code> is always 0). Instructions: <code>add sub and or xor slt sll mul div</code> <code>rd, rs1, rs2</code> · <code>addi slli</code> <code>rd, rs1, imm</code> · <code>li rd, imm</code> · <code>lw rd, off(rs1)</code> · <code>sw rs2, off(rs1)</code> · <code>beq bne blt bge rs1, rs2, label</code> · <code>j label</code> · <code>call label</code> (jumps and saves the return address in <code>x1</code>) · <code>ret</code> (jumps back to <code>x1</code>). Put words in memory with <code>.data 0x100 5 6 7</code>. Comments start with <code>#</code>.</p>
   </div>
   <div>
     <h2>Core settings</h2>
@@ -269,6 +272,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
       <label>Physical registers<select id="prf"><option>24</option><option selected>32</option><option>48</option></select></label>
       <label>Check beq / bne in<select id="eb"><option value="0" selected>Execute</option><option value="1">Decode, when ready</option></select></label>
       <label>Branch target buffer<select id="btb"><option value="4">4 entries</option><option value="8" selected>8 entries</option><option value="16">16 entries</option><option value="0">Perfect (knows every branch)</option></select></label>
+      <label>Return address stack<select id="ras"><option value="2">2 entries</option><option value="8" selected>8 entries</option><option value="0">Off</option></select></label>
       <label>Branch predictor<select id="bp"><option value="2bit" selected>2-bit counters</option><option value="nt">Always not taken</option><option value="t">Always taken</option></select></label>
       <label>L1 miss penalty (cycles)<select id="miss"><option>6</option><option selected>12</option><option>24</option><option>40</option></select></label>
     </div>

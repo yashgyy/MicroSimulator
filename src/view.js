@@ -1,7 +1,7 @@
 /* ---------- page ---------- */
-let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,btb:8,bp:'2bit',miss:12},S=null,total=0,sel=null,hov=null,timer=null,exIdx=0,capped=false,anim=false,vert=false;
-const CFG=['w','rob','iq','prf','ooo','eb','btb','miss'];
-const DEF={w:'2',rob:'16',iq:'3',prf:'32',ooo:'1',eb:'0',btb:'8',bp:'2bit',miss:'12'};
+let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12},S=null,total=0,sel=null,hov=null,timer=null,exIdx=0,capped=false,anim=false,vert=false;
+const CFG=['w','rob','iq','prf','ooo','eb','btb','ras','miss'];
+const DEF={w:'2',rob:'16',iq:'3',prf:'32',ooo:'1',eb:'0',btb:'8',ras:'8',bp:'2bit',miss:'12'};
 
 function readCfg(){for(const k of CFG)cfg[k]=+$(k).value;cfg.bp=$('bp').value}
 function goto(k){S=init(P,cfg);while(S.cycle<k&&!S.done)step(S);render()}
@@ -21,8 +21,8 @@ function rebuild(keep){
 const hue=id=>(id*67)%360;
 const tr=(s,n)=>s.length>n?s.slice(0,Math.max(1,n-1))+'…':s;
 const T=(x,y,s,cls='',a)=>`<text x="${x}" y="${y}"${cls?` class="${cls}"`:''}${a?` text-anchor="${a}"`:''}>${esc(s)}</text>`;
-function vtxt(d){const I=d.ins;if(I.t==='B')return d.taken?'taken':'not taken';if(I.t==='J')return 'jump';if(I.t==='S')return `${d.sval} → ${hex(d.addr)}`;return hasDest(I)?`x${I.rd} = ${d.val}`:''}
-const ftag=d=>d.btbMiss?'not in BTB':d.ins.t==='B'?(d.predT?'guess T':'guess NT'):d.ins.t==='J'&&S.cfg.btb?'BTB hit':'';
+function vtxt(d){const I=d.ins;if(I.t==='B')return d.taken?'taken':'not taken';if(I.t==='J')return 'jump';if(I.t==='RT')return d.next!=null?`back to ${hex(d.next*4)}`:'';if(I.t==='C')return d.val!=null?`x1 = ${hex(d.val)} (return address)`:'';if(I.t==='S')return `${d.sval} → ${hex(d.addr)}`;return hasDest(I)?`x${I.rd} = ${d.val}`:''}
+const ftag=d=>d.btbMiss?'not in BTB':d.ins.t==='B'?(d.predT?'guess T':'guess NT'):d.ins.t==='RT'?(d.rasSrc==='none'?'no guess':`${d.rasSrc==='ras'?'RAS':'BTB'} → ${hex(d.predNext*4)}`):d.ins.t==='C'?(S.cfg.ras?'push RAS':'BTB hit'):d.ins.t==='J'&&S.cfg.btb?'BTB hit':'';
 const isWait=(d,c)=>d.st==='IQ'&&!d.src.every(s=>ready(s,c+1));
 const NEW=/[FDRIWC!]/;
 const MARK={WB:'✓',EX:'▸'};
@@ -112,16 +112,23 @@ function commitBox(x,y,w){
   return o;
 }
 function memRows(x,y,w){
-  const c=S.cycle;let o='';
-  S.cache.forEach((set,i)=>{const yy=y+i*18;o+=T(x,yy,`set ${i}`,'rk');set.forEach((v,j)=>o+=T(x+w*.27+j*w*.38,yy,v.v?hex(v.ln<<4)+(v.f>c?` ⧗${v.f}`:''):'—',v.v&&v.f>c?'hot':''))});
+  const c=S.cycle,lit={};let o='';
+  for(const e of S.cacheEv)if(e.set!=null)lit[e.set+'.'+e.way]=e.k;
+  S.cache.forEach((set,i)=>{const yy=y+i*18;o+=T(x,yy,`set ${i}`,'rk');set.forEach((v,j)=>{const cx=x+w*.27+j*w*.38,k=lit[i+'.'+j];
+    if(k)o+=`<rect class="hl${k==='hit'||k==='store'?'':' nwb'}" x="${cx-4}" y="${yy-12.5}" width="${w*.38-4}" height="17"/>`;
+    o+=T(cx,yy,v.v?hex(v.ln<<4)+(v.f>c?` ⧗${v.f}`:''):'—',v.v&&v.f>c?'hot':'')})});
   return o;
+}
+// one line per cache event this cycle, in plain words
+function cacheLines(){
+  return S.cacheEv.map(e=>e.k==='hit'?`#${e.id} lw ${hex(e.addr)}: hit, read ${e.val}`:e.k==='miss'?`#${e.id} lw ${hex(e.addr)}: miss, line from memory (c${e.arrive})`:e.k==='wait'?`#${e.id} lw ${hex(e.addr)}: line on its way (c${e.arrive})`:e.k==='fill'?`line ${hex(e.ln<<4)} arrived from memory`:e.k==='store'?`#${e.id} sw ${hex(e.addr)} = ${e.val} written`:`#${e.id} lw ${hex(e.addr)} = ${e.val} forwarded from #${e.from}`);
 }
 const robFmt=(cols,c)=>d=>{const w=isWait(d,c),m=MARK[d.st]||(w?'…':'○');return[cols===1?`#${d.id} ${d.ins.text}`:cols===2?`#${d.id} ${d.ins.op}`:`#${d.id}`,cols===1?(d.st==='WB'?(d.exc?'error':'done'):d.st==='EX'?'run':w?'wait':'ready'):(d.exc&&d.st==='WB'?'⚠':m),w]};
 const G=[{g:'alu',x:90,w:200,rs:'integer',name:'Integer units ×2',short:'Integer'},{g:'mul',x:330,w:180,rs:'mul / div',name:'Multiply / divide',short:'Mul / div'},{g:'mem',x:550,w:190,rs:'load / store',name:'Load / store unit',short:'Ld / st'}];
 
 /* branch target buffer: which addresses hold a branch or jump, and where it goes */
 function btbBox(x,y,w){
-  const n=S.cfg.btb,rh=18;let o='';
+  const n=S.cfg.btb,rh=16;let o='';
   if(!n){const h=48;return {o:`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+T(x+10,y+20,'Perfect: fetch knows')+T(x+10,y+38,'every branch and jump'),h}}
   // up to 8 entries are drawn as slots; a bigger buffer lists only the entries in use
   const used=S.btb.map((e,k)=>e?k:-1).filter(k=>k>=0),ks=n<=8?[...Array(n).keys()]:used.slice(0,8),rows=Math.max(ks.length,n<=8?n:2);
@@ -130,7 +137,19 @@ function btbBox(x,y,w){
   if(n>8){o+=T(x+8,y+h-8,`${used.length} of ${n} entries in use`,'sm');if(!used.length)o+=T(x+8,y+33,'empty','dim')}
   for(const[i,k]of ks.entries()){const e=S.btb[k],yy=y+20+i*rh;
     if(nw.has(k))o+=`<rect class="hl nwb" x="${x+2}" y="${yy}" width="${w-4}" height="${rh-1}"/>`;else if(hot.has(k)&&e)o+=`<rect class="hl" x="${x+2}" y="${yy}" width="${w-4}" height="${rh-1}"/>`;
-    o+=e?T(x+8,yy+13,`${hex(e.pc*4)} ${e.op}`)+T(x+w-8,yy+13,hex(e.target*4),'r','end'):T(x+8,yy+13,'—','dim')}
+    o+=e?T(x+8,yy+12,`${hex(e.pc*4)} ${e.op}`)+T(x+w-8,yy+12,e.target==null?'?':hex(e.target*4),'r','end'):T(x+8,yy+12,'—','dim')}
+  return {o,h};
+}
+/* return address stack: top entry first */
+function rasBox(x,y,w){
+  const n=S.cfg.ras;
+  if(!n){const h=48;return {o:`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+T(x+10,y+20,'Off: ret guesses where')+T(x+10,y+38,'it went last time'),h}}
+  const per=Math.min(4,n),rows=Math.ceil(n/per),cw=(w-12)/per,h=40+rows*20,ev=S.rasEv.at(-1);
+  let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+T(x+8,y+15,'top first','sm')+T(x+w-8,y+15,`${S.ras.length} of ${n}`,'sm','end');
+  o+=T(x+8,y+h-8,ev?(ev.k==='push'?`push ${hex(ev.v*4)}${ev.lost!=null?', oldest lost':''}`:ev.k==='pop'?`pop ${hex(ev.v*4)}`:'empty: no guess'):'',ev?'sm hot':'sm');
+  const st=[...S.ras].reverse();
+  for(let i=0;i<n;i++){const cx=x+6+(i%per)*cw,cy=y+20+Math.floor(i/per)*20,v=st[i];
+    o+=`<rect class="rc${v==null?'':' pa'}${i===0&&ev?.k==='push'?' rnew':''}" x="${cx+1}" y="${cy}" width="${cw-2}" height="17"/>`+T(cx+cw/2,cy+12.5,v==null?'—':hex(v*4),v==null?'dim':'','middle')}
   return {o,h};
 }
 /* slots of the fetch group that were read but dropped because they sit behind a taken jump or branch */
@@ -146,7 +165,8 @@ function diagramH(){
   const rh=17,top=62,fh=Math.max(2,cf.w)*22;
   const cols=cf.rob<=8?1:cf.rob<=16?2:4,per=Math.ceil(cf.rob/cols),rrh=Math.min(18,148/per),rw=240/cols,robB=top+per*rrh;
   const comY=Math.max(robB,top+fh)+34,regY=comY+64,prfY=regY+64+34,prfB=prfY+Math.ceil(cf.prf/8)*17;
-  const opY=prfB+40,opnY=opY+16,cfY=opY+32,rsTop=opY+54,rsH=cf.iq*rh,uTop=rsTop+rsH+38,uH=52,cdbY=uTop+uH+30;
+  const bb=btbBox(64,top+184,166),rsY=top+184+bb.h+32,rb=rasBox(64,rsY,166);
+  const opY=Math.max(prfB+40,rsY+rb.h+36),opnY=opY+16,cfY=opY+32,rsTop=opY+54,rsH=cf.iq*rh,uTop=rsTop+rsH+38,uH=52,cdbY=uTop+uH+30;
   const cdb=A.has('cdb'),mis=A.has('mis')&&!S.redir?.early,exc=A.has('exc');
   let o=DEFS;
   // 7 write back: the common data bus runs along the bottom into the physical registers, up the left into the reorder buffer, and across into every station
@@ -154,7 +174,7 @@ function diagramH(){
   // branch result back to the predictor; exception flush back to fetch
   o+=W(`${G[0].x},${uTop+30} 52,${uTop+30} 52,${top+144} 110,${top+144} 110,${top+124}`,A.has('br'),true,mis?'mis':'');
   if(exc)o+=W(`740,${comY+15} 706,${comY+15} 706,${top+fh+16} 335,${top+fh+16} 335,${top+fh+2}`,true,true,'mis');
-  if(A.has('jdec'))o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,'mis')+T(528,top+fh+24,'decode found a jump','sm hot');
+  if(A.has('jdec'))o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,'mis')+T(528,top+fh+24,`decode found a ${{C:'call',RT:'return'}[S.all[S.redir.by-1].ins.t]||'jump'}`,'sm hot');
   else if(A.has('ebr')){const m=S.redir?.early;o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,m?'mis':'')+T(528,top+fh+24,m?'decode found a wrong guess':'beq / bne checked in decode','sm hot')}
   o+=W(`200,${top+40} 238,${top+40}`,A.has('fetch'))+W(`430,${top+fh/2} 468,${top+fh/2}`,S.dl.some(d=>d.ev[c]==='D'));
   o+=W(`565,${top+fh} 565,${opY}`,any('op:'),false)+W(`120,${opY} 600,${opY}`,any('op:'),false);
@@ -164,7 +184,7 @@ function diagramH(){
   for(const g of G){const m=g.x+g.w-20;
     o+=W(`${g.x+40},${opY} ${g.x+40},${rsTop-2}`,A.has('op:'+g.g))+W(`${g.x+90},${opnY} ${g.x+90},${rsTop-2}`,A.has('opnd:'+g.g))+W(`${g.x+150},${cfY} ${g.x+150},${rsTop-2}`,cdb);
     o+=W(`${m},${rsTop+rsH} ${m},${uTop-2}`,A.has('iss:'+g.g))+W(`${m},${uTop+uH} ${m},${cdbY}`,A.has('cdb:'+g.g),false)}
-  o+=W(`740,${uTop+26} 778,${rsTop+60}`,A.has('mem')||A.has('store'))+W(`880,${rsTop+106} 880,${rsTop+142}`,S.cache.flat().some(w=>w.v&&w.f>c));
+  o+=W(`740,${uTop+26} 778,${rsTop+60}`,A.has('mem')||A.has('store'));
   // labels on the wires
   o+=T(116,top+140,mis?'wrong guess: redirect fetch':'branch result','sm'+(mis?' hot':''));
   if(exc)o+=T(420,top+fh+31,'exception: flush and redirect fetch','sm hot');
@@ -174,7 +194,8 @@ function diagramH(){
   o+=`<text class="sm" text-anchor="middle" transform="translate(999 ${(comY+rsTop)/2+40}) rotate(90)">store data</text>`;
   // branch predictor, program
   o+=`<text x="20" y="${top-14}" class="lb">Branch predictor</text>`+predBox(20,top,180,4).o;
-  o+=`<text x="64" y="${top+176}" class="lb">Branch target buffer</text>`+btbBox(64,top+184,166).o;
+  o+=`<text x="64" y="${top+176}" class="lb">Branch target buffer</text>`+bb.o;
+  o+=`<text x="64" y="${rsY-8}" class="lb">Return address stack</text>`+rb.o;
   const py=top+fh+48;o+=`<text x="240" y="${py-10}" class="lb">Program</text>`+codeBox(240,py,300,opY-40-py);
   // 1 fetch, 2 decode
   o+=ST(240,top-14,1,'Fetch')+T(430,top-14,S.done?'done':`PC ${hex(S.pc*4)}`,'sm','end');
@@ -193,12 +214,16 @@ function diagramH(){
   }
   // 6 memory
   o+=ST(780,rsTop-10,6,'Memory');
-  o+=`<rect class="bx" x="780" y="${rsTop}" width="200" height="106"/>`+T(790,rsTop+18,'L1 data cache','ut')+T(970,rsTop+18,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(790,rsTop+38,190);
+  const cl=cacheLines(),mT=rsTop+184,fly=[...S.cache.flat().filter(w=>w.v&&w.fill&&w.f>c).map(w=>w.ln),...S.cacheEv.filter(e=>e.k==='fill').map(e=>e.ln)];
+  o+=`<rect class="bx" x="780" y="${rsTop}" width="200" height="146"/>`+T(790,rsTop+18,'L1 data cache','ut')+T(970,rsTop+18,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(790,rsTop+38,190);
+  o+=`<line class="sep" x1="780" y1="${rsTop+108}" x2="980" y2="${rsTop+108}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(788,rsTop+124+i*16,tr(t,32),'cev hot')).join(''):T(788,rsTop+124,'no access this cycle','cev dim'));
+  // lines travel up from main memory into the cache; committed stores go down into memory
+  o+=W(`880,${mT} 880,${rsTop+148}`,fly.length>0)+T(874,rsTop+170,S.cacheEv.some(e=>e.k==='fill')?'line arrives':fly.length?'line on its way':'','sm hot','end')+W(`940,${rsTop+148} 940,${mT}`,A.has('store'))+T(946,rsTop+170,A.has('store')?'store':'','sm hot');
   const mk=Object.keys(S.mem).map(Number).sort((a,b)=>a-b),mr=Math.max(2,Math.min(4,Math.ceil(mk.length/2)));
-  o+=`<rect class="bx" x="780" y="${rsTop+144}" width="200" height="${mr*19+30}"/>`+T(790,rsTop+162,'Main memory','ut')+T(970,rsTop+162,mk.length>8?`${mk.length} words`:'','sm','end');
-  mk.slice(0,8).forEach((a,i)=>{const x=790+(i%2)*96,y=rsTop+182+Math.floor(i/2)*19;o+=T(x,y,hex(a),'rk')+T(x+86,y,String(S.mem[a]),'','end')});
-  if(!mk.length)o+=T(790,rsTop+182,'empty','dim');
-  return {o,w:1010,h:Math.max(cdbY+40,rsTop+144+mr*19+44)};
+  o+=`<rect class="bx" x="780" y="${mT}" width="200" height="${mr*19+30}"/>`+T(790,mT+18,'Main memory','ut')+T(970,mT+18,mk.length>8?`${mk.length} words`:'','sm','end');
+  mk.slice(0,8).forEach((a,i)=>{const x=790+(i%2)*96,y=mT+38+Math.floor(i/2)*19;if(fly.includes(a>>4))o+=`<rect class="hl nwb" x="${x-5}" y="${y-13}" width="94" height="17"/>`;o+=T(x,y,hex(a),'rk')+T(x+86,y,String(S.mem[a]),'','end')});
+  if(!mk.length)o+=T(790,mT+38,'empty','dim');
+  return {o,w:1010,h:Math.max(cdbY+40,mT+mr*19+44)};
 }
 
 /* ---------- narrow layout for phones: the same parts, top to bottom ---------- */
@@ -208,7 +233,8 @@ function diagramV(){
   const down=(on,x=180,len=20)=>{o+=W(`${x},${y+2} ${x},${y+len}`,on);y+=len+14};
   head(0,'Program',S.done?'done':`PC ${hex(S.pc*4)}`);o+=codeBox(X,y,Wd,6*18+6);y+=6*18+6+(P.prog.length>6?24:10);
   head(0,'Branch predictor');const pb=predBox(X,y,Wd,3);o+=pb.o;y+=pb.h+26;
-  head(0,'Branch target buffer',S.cfg.btb?`${S.st.btbHit} of ${S.st.btbLook} found`:'');const bb=btbBox(X,y,Wd);o+=bb.o;y+=bb.h;down(A.has('fetch'));
+  head(0,'Branch target buffer',S.cfg.btb?`${S.st.btbHit} of ${S.st.btbLook} found`:'');const bb=btbBox(X,y,Wd);o+=bb.o;y+=bb.h+26;
+  head(0,'Return address stack');const rb=rasBox(X,y,Wd);o+=rb.o;y+=rb.h;down(A.has('fetch'));
   head(1,'Fetch');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,ftag(d),!!d.wait])+dropRows(X,y,Wd,22);y+=Math.max(2,cf.w)*22;down(S.dl.some(d=>d.ev[c]==='D'));
   head(2,'Decode');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);y+=Math.max(2,cf.w)*22;down(any('op:'),180,14);
   head(3,'Rename & dispatch',`${S.free.length} free physical registers`);
@@ -220,9 +246,10 @@ function diagramV(){
   G.forEach((g,i)=>o+=unitBox(g,cx(i),y,cw,50,c,true));y+=50;
   // 6 memory hangs off the load / store unit
   o+=W(`${cx(2)+cw/2},${y} ${cx(2)+cw/2},${y+18}`,A.has('mem')||A.has('store'));
-  const my=y+20;o+=`<rect class="bx" x="${cx(1)}" y="${my}" width="${cw*2+8}" height="96"/>`+ST(cx(1)+8,my+17,6,'L1 cache','ut')+T(cx(1)+cw*2,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(cx(1)+8,my+36,cw*2-8);
-  G.slice(0,1).forEach((g,i)=>o+=W(`${cx(0)+cw/2},${y} ${cx(0)+cw/2},${my+112}`,A.has('cdb:'+g.g),false));
-  y=my+112;o+=W(`${X},${y} ${X+Wd},${y}`,A.has('cdb'),false)+W(`${cx(1)+cw/2},${my+96} ${cx(1)+cw/2},${y}`,A.has('cdb:mul')||A.has('cdb:mem'),false);
+  const my=y+20,cl=cacheLines(),mh=130;o+=`<rect class="bx" x="${cx(1)}" y="${my}" width="${cw*2+8}" height="${mh}"/>`+ST(cx(1)+8,my+17,6,'L1 cache','ut')+T(cx(1)+cw*2,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(cx(1)+8,my+36,cw*2-8);
+  o+=`<line class="sep" x1="${cx(1)}" y1="${my+96}" x2="${cx(1)+cw*2+8}" y2="${my+96}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(cx(1)+6,my+111+i*14,tr(t,30),'cev hot')).join(''):T(cx(1)+6,my+111,'no access this cycle','cev dim'));
+  G.slice(0,1).forEach((g,i)=>o+=W(`${cx(0)+cw/2},${y} ${cx(0)+cw/2},${my+mh+16}`,A.has('cdb:'+g.g),false));
+  y=my+mh+16;o+=W(`${X},${y} ${X+Wd},${y}`,A.has('cdb'),false)+W(`${cx(1)+cw/2},${my+mh} ${cx(1)+cw/2},${y}`,A.has('cdb:mul')||A.has('cdb:mem'),false);
   y+=20;o+=ST(X,y,7,'Write back · common data bus');y+=4;down(A.has('cdb'),180,16);
   const cols=cf.rob<=8?1:cf.rob<=16?2:4,per=Math.ceil(cf.rob/cols),rw=Wd/cols;
   head(0,'Reorder buffer',`${S.rob.length} of ${cf.rob}`);for(let k=0;k<cols;k++)o+=stack(X+k*rw,y,rw,per,18,S.rob.slice(k*per,(k+1)*per),robFmt(cols,c),'rob');y+=per*18;down(A.has('commit')||A.has('exc'));
@@ -293,7 +320,7 @@ function render(){
   $('scrub').max=total;$('scrub').value=c;
   $('back').disabled=c===0;$('step').disabled=S.done||c>=MAXC;
   const sd=sel&&S.all[sel-1];if(!sd)sel=null;
-  $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],...(S.cfg.btb?[[`${st.btbHit} of ${st.btbLook}`,'found in the branch target buffer']]:[]),[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
+  $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],...(S.cfg.btb?[[`${st.btbHit} of ${st.btbLook}`,'found in the branch target buffer']]:[]),...(st.ret?[[`${st.retMis} of ${st.ret}`,'returns guessed wrong']]:[]),[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
   const m=anim&&!matchMedia('(prefers-reduced-motion: reduce)').matches?snapPos():null;anim=false;
   const r=vert?diagramV():diagramH();
   $('dia').setAttribute('viewBox',`0 0 ${r.w} ${r.h}`);$('dia').classList.toggle('v',vert);$('dia').innerHTML=r.o;
@@ -306,7 +333,9 @@ function render(){
     if(sd.src)sd.src.forEach(s=>rows.push([`Input x${s.r}`,s.r?`p${s.p}${s.tag&&sd.st==='IQ'?`, from #${s.tag.id}${s.tag.readyAt!=null?`, ready in cycle ${s.tag.readyAt}`:''}`:` = ${val(s)}`}`:'0']));
     if(sd.pd!=null)rows.push(['Result',`x${I.rd} into p${sd.pd}; frees p${sd.old} when it commits`]);
     if(I.t==='B')rows.push(['Prediction',`${sd.predT?'taken':'not taken'}${sd.taken!=null?`, actually ${sd.taken?'taken':'not taken'}`:''}`]);
+    if(I.t==='RT')rows.push(['Guessed target',sd.rasSrc==='ras'?`${hex(sd.predNext*4)}, from the return address stack`:sd.rasSrc==='btb'?`${hex(sd.predNext*4)}, where it went last time`:'none']),sd.next!=null&&rows.push(['Actual target',hex(sd.next*4)]);
     if(sd.addr!=null)rows.push(['Memory address',hex(sd.addr)]);
+    if(sd.from)rows.push(['Data came from',sd.from]);
     $('why').innerHTML=`<h3>Selected instruction</h3><span class="who" style="--h:${hue(sd.id)}">#${sd.id} ${esc(I.text)}</span><div>${esc(msg)}</div><dl>${rows.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
   }else $('why').innerHTML=`<h3>Selected instruction</h3><p class="empty">Click any instruction in the diagram or the timeline to see where it is and what it is waiting for.</p>`;
   const rows=S.all.slice(-150),lo=Math.max(1,c-79),cols=[];for(let k=lo;k<=c;k++)cols.push(k);

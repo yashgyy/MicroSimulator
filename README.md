@@ -11,14 +11,15 @@ An interactive, cycle-by-cycle simulator of a modern **out-of-order, superscalar
 - **Out-of-order issue** from per-unit reservation stations, with **in-order commit** through a reorder buffer
 - **Register renaming** with a physical register file and a free list
 - **Execution units:** two integer ALUs, a multiply/divide unit (divide is not pipelined) and a load/store unit
-- **Memory:** a 4-set, 2-way L1 data cache with LRU replacement and a set miss penalty; loads wait for older store addresses; store-to-load forwarding
+- **Memory:** a 4-set, 2-way L1 data cache with LRU replacement and a set miss penalty; loads wait for older store addresses; store-to-load forwarding. Every access is spelled out: which set and way it used, whether it hit, when a missing line arrives from memory, and where each load's data came from
 - **Branch prediction** with 2-bit counters (or always taken / not taken). A wrong guess flushes the younger instructions and redirects fetch. `beq`/`bne` can optionally be checked in decode when both values are already known
 - **Branch target buffer** (4, 8 or 16 entries, or perfect) that tells fetch where the branches and jumps are. A jump it doesn't know is caught in decode, which throws away what was fetched behind it; the fetch slots behind a jump or a branch guessed taken are shown as dropped
+- **Function calls:** `call label` saves the return address in `x1` and `ret` jumps back to it. A **return address stack** (2 or 8 entries, or off) guesses where each `ret` goes, so fetch doesn't wait for `x1`
 - **Precise exceptions:** divide by zero and bad addresses are taken at commit, with an optional `handler:` label
 
 Views: the schematic (it turns into a vertical layout on phones), a stage-by-stage description, the selected instruction's details, hover tracing of inputs and dependents, a pipeline timeline (F D R I E W C), a "where the time went" chart, and a comparison with an in-order and a 1-wide core.
 
-It comes with 21 small example programs, and you can write your own in a small RISC-V-like assembly language (the syntax is listed on the page).
+It comes with 23 small example programs, and you can write your own in a small RISC-V-like assembly language (the syntax is listed on the page).
 
 ## Running it
 

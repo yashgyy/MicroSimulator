@@ -142,6 +142,8 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .dp rect{fill:none;stroke:var(--mut);stroke-dasharray:3 2}
 .dp text{fill:var(--mut)}
 .hl.nwb{fill:var(--accs)}
+.cev{font-size:11.5px}
+.rc{fill:none;stroke:var(--ln)}.rc.pa{fill:var(--soft)}.rc.rnew{fill:var(--accs)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
 .legend i{display:inline-block;vertical-align:middle;margin-right:6px}
 .under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
@@ -242,6 +244,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <tbody>
       <tr><td><code>add sub and or xor slt sll</code><br><code>addi slli li</code></td><td>Integer ALU (×2)</td><td class="n">1</td><td>Two can run each cycle, one in each integer unit.</td></tr>
       <tr><td><code>beq bne blt bge j</code></td><td>Integer ALU</td><td class="n">1</td><td>A wrong guess is found at write back and fetch is redirected. With “Check beq / bne in: Decode”, <code>beq</code> and <code>bne</code> are checked in decode when both values are already known.</td></tr>
+      <tr><td><code>call ret</code></td><td>Integer ALU</td><td class="n">1</td><td><code>call</code> writes the return address into <code>x1</code>. Fetch guesses where a <code>ret</code> goes back to with the return address stack; a wrong guess is found when the <code>ret</code> executes.</td></tr>
       <tr><td><code>mul</code></td><td>Multiply / divide</td><td class="n">3</td><td>Pipelined: a new <code>mul</code> can start every cycle.</td></tr>
       <tr><td><code>div</code></td><td>Multiply / divide</td><td class="n">8</td><td><b>Not pipelined</b>: the unit is busy for all 8 cycles, so the next <code>mul</code> or <code>div</code> waits. Dividing by zero raises an exception.</td></tr>
       <tr><td><code>lw</code>, L1 hit</td><td>Load / store</td><td class="n">3</td><td>1 cycle to compute the address, 2 to read the cache.</td></tr>
@@ -257,7 +260,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <h2>Program</h2>
     <textarea id="src" spellcheck="false" aria-label="Assembly program"></textarea>
     <ul class="err" id="err"></ul>
-    <p class="isa" style="margin-top:12px">Registers <code>x0</code>–<code>x15</code> (<code>x0</code> is always 0). Instructions: <code>add sub and or xor slt sll mul div</code> <code>rd, rs1, rs2</code> · <code>addi slli</code> <code>rd, rs1, imm</code> · <code>li rd, imm</code> · <code>lw rd, off(rs1)</code> · <code>sw rs2, off(rs1)</code> · <code>beq bne blt bge rs1, rs2, label</code> · <code>j label</code>. Put words in memory with <code>.data 0x100 5 6 7</code>. Comments start with <code>#</code>.</p>
+    <p class="isa" style="margin-top:12px">Registers <code>x0</code>–<code>x15</code> (<code>x0</code> is always 0). Instructions: <code>add sub and or xor slt sll mul div</code> <code>rd, rs1, rs2</code> · <code>addi slli</code> <code>rd, rs1, imm</code> · <code>li rd, imm</code> · <code>lw rd, off(rs1)</code> · <code>sw rs2, off(rs1)</code> · <code>beq bne blt bge rs1, rs2, label</code> · <code>j label</code> · <code>call label</code> (jumps and saves the return address in <code>x1</code>) · <code>ret</code> (jumps back to <code>x1</code>). Put words in memory with <code>.data 0x100 5 6 7</code>. Comments start with <code>#</code>.</p>
   </div>
   <div>
     <h2>Core settings</h2>
@@ -269,6 +272,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
       <label>Physical registers<select id="prf"><option>24</option><option selected>32</option><option>48</option></select></label>
       <label>Check beq / bne in<select id="eb"><option value="0" selected>Execute</option><option value="1">Decode, when ready</option></select></label>
       <label>Branch target buffer<select id="btb"><option value="4">4 entries</option><option value="8" selected>8 entries</option><option value="16">16 entries</option><option value="0">Perfect (knows every branch)</option></select></label>
+      <label>Return address stack<select id="ras"><option value="2">2 entries</option><option value="8" selected>8 entries</option><option value="0">Off</option></select></label>
       <label>Branch predictor<select id="bp"><option value="2bit" selected>2-bit counters</option><option value="nt">Always not taken</option><option value="t">Always taken</option></select></label>
       <label>L1 miss penalty (cycles)<select id="miss"><option>6</option><option selected>12</option><option>24</option><option>40</option></select></label>
     </div>
@@ -285,10 +289,12 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const hex=n=>'0x'+(n>>>0).toString(16).padStart(3,'0');
 const REGS=16,HIT=2,MAXC=2000,MEMTOP=0x10000;
 const LAT={alu:1,mul:3,div:8};
-const OPS={add:['R','alu',(a,b)=>a+b|0],sub:['R','alu',(a,b)=>a-b|0],and:['R','alu',(a,b)=>a&b],or:['R','alu',(a,b)=>a|b],xor:['R','alu',(a,b)=>a^b],slt:['R','alu',(a,b)=>a<b?1:0],sll:['R','alu',(a,b)=>a<<(b&31)],mul:['R','mul',(a,b)=>Math.imul(a,b)],div:['R','div',(a,b)=>b?a/b|0:0],addi:['I','alu',(a,b)=>a+b|0],slli:['I','alu',(a,b)=>a<<(b&31)],li:['LI','alu'],lw:['L','mem'],sw:['S','mem'],beq:['B','alu',(a,b)=>a===b],bne:['B','alu',(a,b)=>a!==b],blt:['B','alu',(a,b)=>a<b],bge:['B','alu',(a,b)=>a>=b],j:['J','alu']};
-const SRC={R:['rs1','rs2'],I:['rs1'],LI:[],L:['rs1'],S:['rs1','rs2'],B:['rs1','rs2'],J:[]};
+const OPS={add:['R','alu',(a,b)=>a+b|0],sub:['R','alu',(a,b)=>a-b|0],and:['R','alu',(a,b)=>a&b],or:['R','alu',(a,b)=>a|b],xor:['R','alu',(a,b)=>a^b],slt:['R','alu',(a,b)=>a<b?1:0],sll:['R','alu',(a,b)=>a<<(b&31)],mul:['R','mul',(a,b)=>Math.imul(a,b)],div:['R','div',(a,b)=>b?a/b|0:0],addi:['I','alu',(a,b)=>a+b|0],slli:['I','alu',(a,b)=>a<<(b&31)],li:['LI','alu'],lw:['L','mem'],sw:['S','mem'],beq:['B','alu',(a,b)=>a===b],bne:['B','alu',(a,b)=>a!==b],blt:['B','alu',(a,b)=>a<b],bge:['B','alu',(a,b)=>a>=b],j:['J','alu'],call:['C','alu'],ret:['RT','alu']};
+const SRC={R:['rs1','rs2'],I:['rs1'],LI:[],L:['rs1'],S:['rs1','rs2'],B:['rs1','rs2'],J:[],C:[],RT:['rs1']};
 const UNITS=[['ALU 1','alu'],['ALU 2','alu'],['Mul / div','mul'],['Load / store','mem']];
-const hasDest=I=>/^(R|I|LI|L)$/.test(I.t)&&I.rd!==0;
+const hasDest=I=>/^(R|I|LI|L|C)$/.test(I.t)&&I.rd!==0;
+// jumps that always change the pc: j, call (jump and save the return address in x1) and ret (jump to x1)
+const isJmp=I=>I.t==='J'||I.t==='C'||I.t==='RT',isCtl=I=>isJmp(I)||I.t==='B';
 const grp=I=>{const f=OPS[I.op][1];return f==='div'?'mul':f};
 const GN={alu:'integer',mul:'multiply/divide',mem:'load/store'};
 const EXAMPLES=[
@@ -411,20 +417,22 @@ done:
     addi x3, x2, 1      # needs x2: waits for the load
     addi x4, x0, 9      # independent: goes ahead
 `},
-{g:'Memory',name:'Cache hits and misses',cyc:8,tip:'The first load misses and brings in the whole 16-byte line. Loads to 0x104 and 0x108 then find it in the cache.',src:`# The first load misses in L1 and waits for memory.
-# The second load wants the same line, so it waits for
-# that same fill. Independent adds keep the core busy.
+{g:'Memory',name:'Cache hits and misses',cyc:5,tip:'The first load misses and asks main memory for the whole 16-byte line 0x100–0x10f. The loads from 0x104 and 0x108 want the same line, so they wait for that same fill instead of asking again. The line arrives in cycle 18. The last load runs after that and hits: it reads 8 straight from the cache. The cache box says what each access did.',src:`# The first load misses in L1 and waits for memory.
+# The next two want the same line, so they wait for that
+# same fill. Independent adds keep the core busy.
 .data 0x100 5 6 7 8
     li   x1, 0x100
-    lw   x2, 0(x1)      # miss
+    lw   x2, 0(x1)      # miss: the line comes from memory
     lw   x3, 4(x1)      # same line, already on its way
     add  x4, x2, x3
     li   x5, 10
     addi x6, x5, 1
     addi x7, x6, 1
     addi x8, x7, 1
-    lw   x9, 8(x1)      # hit once the line is in
+    lw   x9, 8(x1)      # same line again
     add  x10, x4, x9
+    sub  x12, x9, x9    # x12 = 0, but only once x9 has arrived
+    lw   x11, 0x10c(x12) # the line is in the cache now: a hit
 `},
 {g:'Memory',name:'Store, then load (forwarding)',cyc:7,tip:'The load from 0x400 takes its value straight from the store ahead of it, before the store reaches memory.',src:`# A load right after a store to the same address gets
 # its value straight from the store.
@@ -523,8 +531,44 @@ skip:
     addi x1, x1, 4
     addi x2, x2, -1
     bne  x2, x0, loop
+`},
+{g:'Functions',name:'Function call and return',cyc:4,tip:'Each call pushes the address after it onto the Return address stack, and each ret pops it, so fetch goes back to the right place without waiting for x1. The first time round, call and ret are not in the branch target buffer yet, so decode has to catch them. Set the return address stack to Off to compare: the buffer only remembers where the ret went last time, so the second return goes back to the wrong place (22 cycles instead of 15).',src:`# A function called from two places.
+# call saves the return address in x1 and jumps to the function;
+# ret jumps back to the address in x1.
+    li   x5, 3
+    call double         # x6 = 6
+    addi x7, x6, 1      # x7 = 7
+    li   x5, 10
+    call double         # x6 = 20
+    addi x8, x6, 1      # x8 = 21
+    j    done
+double:
+    add  x6, x5, x5
+    ret
+done:
+`},
+{g:'Functions',name:'Nested calls overflow the stack',cyc:8,cfg:{ras:2},tip:'This return address stack has only 2 entries, so the third call pushes the oldest return address off the bottom (cycle 8). The two inner returns are guessed right, but the last ret finds the stack empty and is guessed wrong. Set the return address stack to 8 entries: no wrong guesses, and 24 cycles instead of 28. The sw and lw save x1 in memory, as real programs do.',src:`# Calls nested three deep. Each function saves its return address
+# (x1) on a stack in memory before it calls the next one.
+    li   x14, 0x200     # stack pointer
+    call a
+    addi x10, x0, 1     # back in main
+    j    done
+a:  addi x14, x14, -4
+    sw   x1, 0(x14)     # save the return address
+    call b
+    lw   x1, 0(x14)     # restore it
+    addi x14, x14, 4
+    ret
+b:  addi x14, x14, -4
+    sw   x1, 0(x14)
+    call c
+    lw   x1, 0(x14)
+    addi x14, x14, 4
+    ret
+c:  addi x11, x0, 7
+    ret
+done:
 `}];
-
 /* ---------- assembler ---------- */
 function parse(src){
   const labels={},mem={},errs=[],pend=[],prog=[],labAt={};
@@ -542,9 +586,9 @@ function parse(src){
     const D=OPS[p.op];
     if(!D){errs.push(`Line ${p.ln+1}: unknown instruction "${p.op}"`);prog.push(null);continue}
     const a=p.args,I={op:p.op,t:D[0],ln:p.ln,pc:prog.length,rd:0,rs1:0,rs2:0,imm:0,target:0,labels:labAt[prog.length]||[]};
-    const need={R:3,I:3,LI:2,L:2,S:2,B:3,J:1}[I.t];
+    const need={R:3,I:3,LI:2,L:2,S:2,B:3,J:1,C:1,RT:0}[I.t];
     try{
-      if(a.length!==need)throw `${p.op} takes ${need} operand${need>1?'s':''}`;
+      if(a.length!==need)throw need?`${p.op} takes ${need} operand${need>1?'s':''}`:`${p.op} takes no operands`;
       const R=(i,f)=>{const r=reg(a[i]);if(r<0)throw `"${a[i]}" is not a register (x0 to x15)`;I[f]=r};
       const lab=s=>{if(!Object.hasOwn(labels,s))throw `there is no label "${s}"`;return labels[s]};
       switch(I.t){
@@ -554,6 +598,8 @@ function parse(src){
         case'L':case'S':{R(0,I.t==='L'?'rd':'rs2');const m=/^(.*)\((.+)\)$/.exec(a[1]);if(!m)throw 'write the address as offset(register), like 4(x1)';I.imm=m[1].trim()?num(m[1]):0;const r=reg(m[2]);if(r<0)throw `"${m[2]}" is not a register`;I.rs1=r;break}
         case'B':R(0,'rs1');R(1,'rs2');I.target=lab(a[2]);break;
         case'J':I.target=lab(a[0]);break;
+        case'C':I.rd=1;I.target=lab(a[0]);break;
+        case'RT':I.rs1=1;break;
       }
     }catch(e){errs.push(`Line ${p.ln+1}: ${e}`)}
     I.text=p.op+(a.length?' '+a.join(', '):'');prog.push(I);
@@ -573,8 +619,8 @@ function init(P,cfg){
     rob:[],iq:[],fl:[],dl:[],fdrop:[],units:UNITS.map(([name,cls])=>({name,cls,ops:[],last:-1,busy:0})),
     mem:{...P.mem},cache:[0,1,2,3].map(()=>[{v:0},{v:0}]),lru:0,pred:Array(16).fill(1),all:[],
     act:new Set(),cm:[],redir:null,sn:{},memEv:[],excNow:null,predPc:null,updPc:null,
-    btb:Array(cfg.btb||0).fill(null),btbHot:[],btbNew:[],
-    st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,btbLook:0,btbHit:0,late:0},done:!P.prog.length};
+    btb:Array(cfg.btb||0).fill(null),btbHot:[],btbNew:[],ras:[],rasC:[],rasEv:[],lastT:{},cacheEv:[],
+    st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,btbLook:0,btbHit:0,late:0,ret:0,retMis:0},done:!P.prog.length};
 }
 const mark=(d,c,L)=>{d.ev[c]=L};
 const ready=(s,c)=>!s.tag||(s.tag.readyAt!=null&&c>=s.tag.readyAt);
@@ -586,17 +632,19 @@ const archVal=(S,r)=>S.prf[S.cmap[r]];
 function look(S,addr,c){
   const ln=addr>>4,set=S.cache[ln&3],t=ln>>2;S.lru++;
   let w=set.find(x=>x.v&&x.t===t);
-  if(w){w.u=S.lru;const left=w.f-(c+1);
-    if(left>HIT){S.st.miss++;return{lat:left,note:`L1 miss, but line ${hex(ln<<4)} is already on its way`}}
-    S.st.hit++;return{lat:HIT,note:'L1 hit'}}
-  S.st.miss++;w=victim(set);Object.assign(w,{v:1,t,ln,u:S.lru,f:c+1+S.cfg.miss});
-  return{lat:S.cfg.miss,note:`L1 miss: line ${hex(ln<<4)} comes from main memory`};
+  const si=ln&3;
+  if(w){w.u=S.lru;const left=w.f-(c+1),way=set.indexOf(w);
+    if(left>HIT){S.st.miss++;return{lat:left,kind:'wait',set:si,way,ln,arrive:w.f,note:`L1 miss, but line ${hex(ln<<4)} is already on its way from memory (cycle ${w.f})`}}
+    S.st.hit++;return{lat:HIT,kind:'hit',set:si,way,ln,note:`L1 hit in set ${si}, way ${way}`}}
+  S.st.miss++;w=victim(set);const old=w.v?w.ln:null;Object.assign(w,{v:1,t,ln,u:S.lru,f:c+1+S.cfg.miss,fill:1});
+  return{lat:S.cfg.miss,kind:'miss',set:si,way:set.indexOf(w),ln,old,arrive:w.f,note:`L1 miss in set ${si}: line ${hex(ln<<4)}–${hex((ln<<4)+15)} is requested from main memory${old!=null?`, replacing ${hex(old<<4)}`:''}`};
 }
 function storeLine(S,addr,c){
   const ln=addr>>4,set=S.cache[ln&3],t=ln>>2;S.lru++;
   let w=set.find(x=>x.v&&x.t===t);
+  const hit=!!w;
   if(!w){w=victim(set);Object.assign(w,{v:1,t,ln,f:c})}
-  w.u=S.lru;
+  w.u=S.lru;return{set:ln&3,way:set.indexOf(w),hit};
 }
 
 // throw away every instruction that matches, give back its physical register, and rebuild the map
@@ -606,6 +654,8 @@ function squash(S,young,c,by){
   for(const q of['rob','iq','fl','dl']){S[q].filter(young).forEach(kill);S[q]=S[q].filter(d=>!young(d))}
   for(const u of S.units){u.ops.filter(young).forEach(d=>{kill(d);if(d.ins.op==='div')u.busy=c});u.ops=u.ops.filter(d=>!young(d))}
   S.map=[...S.cmap];for(const d of S.rob)if(d.pd!=null)S.map[d.ins.rd]=d.pd;
+  // the return address stack goes back to how it was just after the instruction that caused the flush
+  if(S.cfg.ras){if(by.why==='exception')S.ras=[...S.rasC];else{const b=S.all[by.id-1];if(b?.rasAfter)S.ras=[...b.rasAfter]}}
   S.free.sort((a,b)=>a-b);S.st.squash+=k;
   return k;
 }
@@ -616,10 +666,18 @@ function earlyBr(S,c,cfg){
   const out=[];
   for(let i=0;i<S.dl.length;i++){
     const d=S.dl[i],I=d.ins;
-    if(I.t==='J'&&d.btbMiss){
-      d.predNext=I.target;S.st.late++;btbPut(S,I);S.act.add('jdec');
-      const n=squash(S,e=>e.id>d.id,c,{id:d.id,why:'jump'});S.redir={by:d.id,to:I.target,k:n,jdec:1,seq:S.pc};S.pc=I.target;
-      out.push(` #${d.id} j: decode sees that it is a jump. Fetch did not know, because it was not in the branch target buffer, so it carried straight on; ${n?`the ${n} instruction${n>1?'s':''} fetched after it ${n>1?'are':'is'} thrown away, `:''}fetch is redirected to ${hex(I.target*4)}, and the jump is added to the branch target buffer.`);
+    if(isJmp(I)&&d.btbMiss){
+      let to=I.target,extra='';
+      if(I.t==='C'){rasPush(S,I.pc+1,d);if(cfg.ras)extra=` It also pushes the return address, ${hex((I.pc+1)*4)}, onto the return address stack.`}
+      if(I.t==='RT'){btbPut(S,I,null);S.st.late++;
+        const g=cfg.ras&&S.ras.length?S.ras.pop():null;
+        if(g==null){if(cfg.ras)S.rasEv.push({k:'empty',id:d.id});d.rasSrc='none';out.push(` #${d.id} ret: decode sees that it is a return, but ${cfg.ras?'the return address stack is empty':'there is no return address stack'}, so there is no guess for where it goes back to. Fetch carries on, and the ret is checked when it reads x1.`);continue}
+        S.rasEv.push({k:'pop',v:g,id:d.id});d.rasSrc='ras';to=g}
+      else{btbPut(S,I);S.st.late++}
+      if(cfg.ras)d.rasAfter=[...S.ras];
+      d.predNext=to;S.act.add('jdec');
+      const n=squash(S,e=>e.id>d.id,c,{id:d.id,why:'jump'});S.redir={by:d.id,to,k:n,jdec:1,seq:S.pc};S.pc=to;
+      out.push(` #${d.id} ${I.op}: decode sees that it is a ${I.t==='C'?'call':I.t==='RT'?'return':'jump'}. Fetch did not know, because it was not in the branch target buffer, so it carried straight on; ${n?`the ${n} instruction${n>1?'s':''} fetched after it ${n>1?'are':'is'} thrown away, `:''}${I.t==='RT'?`it pops ${hex(to*4)} off the return address stack, and fetch is redirected there`:`fetch is redirected to ${hex(to*4)}`}. The ${I.op} is added to the branch target buffer.`+extra);
       break;
     }
     if(!cfg.eb||(I.op!=='beq'&&I.op!=='bne'))continue;
@@ -638,9 +696,30 @@ function earlyBr(S,c,cfg){
 
 /* branch target buffer: tells fetch which addresses hold a branch or jump, and where it goes.
    Size 0 means perfect: fetch always knows. */
-const lbWhy=I=>I.t==='J'?'jump':'taken';
+const lbWhy=I=>isJmp(I)?'jump':'taken';
 function btbHas(S,pc){const n=S.cfg.btb;if(!n)return true;const e=S.btb[pc%n];return !!e&&e.pc===pc}
-function btbPut(S,I){const n=S.cfg.btb;if(!n||btbHas(S,I.pc))return;const k=I.pc%n;S.btb[k]={pc:I.pc,op:I.op,target:I.target,old:S.btb[k]};S.btbNew.push(k)}
+function btbPut(S,I,target=I.target){const n=S.cfg.btb;if(!n)return;const k=I.pc%n;if(btbHas(S,I.pc)){if(target!=null)S.btb[k].target=target;return}S.btb[k]={pc:I.pc,op:I.op,target,old:S.btb[k]};S.btbNew.push(k)}
+/* return address stack: call pushes the address after it, ret pops the top to guess where it goes back to.
+   Size 0 means off: ret then uses the target the branch target buffer saw last time. */
+function rasPush(S,v,d){const n=S.cfg.ras;if(!n)return;let lost=null;if(S.ras.length>=n)lost=S.ras.shift();S.ras.push(v);S.rasEv.push({k:'push',v,id:d.id,lost})}
+function retGuess(S,I,d){
+  if(S.cfg.ras){if(S.ras.length){const v=S.ras.pop();S.rasEv.push({k:'pop',v,id:d.id});return{to:v,src:'ras'}}S.rasEv.push({k:'empty',id:d.id})}
+  const t=S.cfg.btb?S.btb[I.pc%S.cfg.btb]?.target:S.lastT[I.pc];
+  return t!=null?{to:t,src:'btb'}:null;
+}
+function fetchNote(S,got,pc0,cfg){
+  let t=`Fetched ${got.map(d=>`#${d.id} ${d.ins.op}`).join(', ')} from ${hex(pc0*4)}.`;
+  for(const d of got){const I=d.ins;if(!isCtl(I))continue;
+    if(d.btbMiss){t+=` #${d.id} ${I.op} is not in the branch target buffer, so fetch does not know it is a ${I.t==='B'?'branch':I.t==='C'?'call':I.t==='RT'?'return':'jump'} and carries straight on${I.t==='B'?'':'; decode will catch it'}.`;continue}
+    const inB=cfg.btb?'is in the branch target buffer':'is known';
+    if(I.t==='B')t+=` #${d.id} ${I.op} ${cfg.btb?'is in the branch target buffer, and ':'is a branch: '}the branch predictor guesses it ${d.predT?`taken, so fetch jumps to ${hex(d.predNext*4)}`:'not taken, so fetch carries straight on'}.`;
+    else if(I.t==='J')t+=` #${d.id} j ${inB}, so fetch continues at its target, ${hex(d.predNext*4)}.`;
+    else if(I.t==='C')t+=` #${d.id} call ${inB}: fetch jumps to ${hex(d.predNext*4)}${cfg.ras?` and pushes the return address, ${hex((I.pc+1)*4)}, onto the return address stack`:''}.`;
+    else t+=` #${d.id} ret: `+(d.rasSrc==='ras'?`fetch pops ${hex(d.predNext*4)} off the return address stack and continues there, without waiting for x1.`:d.rasSrc==='btb'?`${cfg.ras?'the return address stack is empty, so ':'there is no return address stack, so '}fetch guesses it goes where it went last time, ${hex(d.predNext*4)}.`:`fetch has no guess for where it goes back to, so it carries straight on.`);
+  }
+  if(S.fdrop.length){const n=S.fdrop.length;t+=` The fetch group also read ${n===1?'the next slot':`the next ${n} slots`} (${S.fdrop.map(I=>hex(I.pc*4)).join(', ')}), but ${n===1?'it is':'they are'} behind the ${S.fdropWhy==='jump'?got.at(-1).ins.op:'branch guessed taken'}, so ${n===1?'it is':'they are'} dropped straight away, before decode. That fetch bandwidth is lost this cycle.`}
+  return t;
+}
 
 function exec(S,d,u,c){
   const I=d.ins,D=OPS[I.op],[a,b]=d.src.map(val);let lat=LAT[D[1]]||1;d.note='';
@@ -650,12 +729,17 @@ function exec(S,d,u,c){
     case'LI':d.val=I.imm;break;
     case'B':d.taken=D[2](a,b);d.next=d.taken?I.target:I.pc+1;break;
     case'J':d.taken=true;d.next=I.target;break;
+    case'C':d.val=(I.pc+1)*4;d.taken=true;d.next=I.target;d.note=`return address ${hex(d.val)}`;break;
+    case'RT':{const t=a/4;if(a%4||t<0||t>S.P.prog.length){d.exc=`bad return address ${hex(a)}`;d.next=I.pc+1;d.note=d.exc}else{d.taken=true;d.next=t;d.note=`back to ${hex(a)}`}break}
     case'S':d.addr=a+I.imm;d.sval=b;lat=1;if(badAddr(d.addr)){d.exc=`bad address ${hex(d.addr)}`;d.note=d.exc}else d.note=`address ${hex(d.addr)}`;break;
     case'L':{d.addr=a+I.imm;
       if(badAddr(d.addr)){d.exc=`bad address ${hex(d.addr)}`;d.val=0;lat=1;d.note=d.exc;break}
       const st=[...S.rob].reverse().find(e=>e.id<d.id&&e.ins.t==='S'&&e.addr===d.addr&&!e.exc);
-      if(st){d.val=st.sval;lat=2;S.st.fwd++;d.note=`value forwarded from store #${st.id}`;S.memEv.push(`#${d.id} lw ${hex(d.addr)}: took the value from store #${st.id}, no cache access needed`)}
-      else{const r=look(S,d.addr,c);d.val=S.mem[d.addr]|0;lat=1+r.lat;d.note=r.note;S.act.add('mem');S.memEv.push(`#${d.id} lw ${hex(d.addr)}: ${r.note} (${r.lat} cycles)`)}}
+      if(st){d.val=st.sval;lat=2;S.st.fwd++;d.note=`value forwarded from store #${st.id}`;d.from=`store #${st.id}, forwarded (no cache access)`;S.cacheEv.push({k:'fwd',id:d.id,addr:d.addr,val:d.val,from:st.id});S.memEv.push(`#${d.id} lw ${hex(d.addr)}: took the value ${d.val} from store #${st.id}, no cache access needed`)}
+      else{const r=look(S,d.addr,c);d.val=S.mem[d.addr]|0;lat=1+r.lat;d.note=r.note;S.act.add('mem');
+        d.from=r.kind==='hit'?`L1 cache, set ${r.set} way ${r.way} (hit)`:`main memory, via the L1 cache (miss; the line arrives in cycle ${r.arrive})`;
+        S.cacheEv.push({k:r.kind,id:d.id,addr:d.addr,val:d.val,set:r.set,way:r.way,ln:r.ln,arrive:r.arrive});
+        S.memEv.push(`#${d.id} lw ${hex(d.addr)}: `+(r.kind==='hit'?`${r.note}: read ${d.val} from the cache (${r.lat} cycles)`:`${r.note}; the value ${d.val} reaches the load in ${r.lat} cycles`))}}
   }
   u.last=c;if(I.op==='div')u.busy=c+lat;
   Object.assign(d,{issueAt:c,lat,readyAt:c+lat,doneAt:c+lat+1,fu:u.name,st:'EX',wait:''});
@@ -679,7 +763,8 @@ function issue(S,c){
 function step(S){
   if(S.done)return;
   const c=++S.cycle,cfg=S.cfg,sn=S.sn={};
-  S.cm=[];S.act=new Set();S.redir=null;S.btbHot=[];S.btbNew=[];S.fdrop=[];S.fdropWhy='';S.memEv=[];S.predPc=null;S.updPc=null;S.excNow=null;
+  S.cm=[];S.act=new Set();S.redir=null;S.btbHot=[];S.btbNew=[];S.fdrop=[];S.fdropWhy='';S.rasEv=[];S.cacheEv=[];S.memEv=[];S.predPc=null;S.updPc=null;S.excNow=null;
+  S.cache.forEach((set,si)=>set.forEach((w,way)=>{if(w.v&&w.fill&&w.f===c){w.fill=0;S.cacheEv.push({k:'fill',set:si,way,ln:w.ln});S.memEv.push(`Line ${hex(w.ln<<4)}–${hex((w.ln<<4)+15)} arrived from main memory and was written into set ${si}, way ${way}`)}}));
   // 8 commit: oldest first, in program order; an exception is taken here
   let n=0;
   while(n<cfg.w&&S.rob[0]?.st==='WB'&&S.rob[0].wbAt<c){
@@ -692,7 +777,8 @@ function step(S){
       break;
     }
     S.rob.shift();n++;
-    if(I.t==='S'){S.mem[d.addr]=d.sval;storeLine(S,d.addr,c);S.memEv.push(`#${d.id} sw wrote ${d.sval} to ${hex(d.addr)} as it committed`)}
+    if(cfg.ras){if(I.t==='C'){if(S.rasC.length>=cfg.ras)S.rasC.shift();S.rasC.push(I.pc+1)}else if(I.t==='RT')S.rasC.pop()}
+    if(I.t==='S'){S.mem[d.addr]=d.sval;const r=storeLine(S,d.addr,c);S.cacheEv.push({k:'store',id:d.id,addr:d.addr,val:d.sval,set:r.set,way:r.way});S.memEv.push(`#${d.id} sw wrote ${d.sval} to ${hex(d.addr)} as it committed: into the L1 cache (set ${r.set}, way ${r.way}${r.hit?'':', line allocated'}) and main memory`)}
     if(d.pd!=null){S.cmap[I.rd]=d.pd;if(d.old)S.free.push(d.old)}
     d.st='C';d.cAt=c;mark(d,c,'C');S.st.commit++;S.cm.push(d);S.act.add(I.t==='S'?'store':'commit');
   }
@@ -709,8 +795,9 @@ function step(S){
     const I=d.ins;
     if(d.pd!=null)S.prf[d.pd]=d.val;
     if(d.exc){wbT.push(`#${d.id} ${I.op} hit a problem (${d.exc}). It is only marked for now; the exception is taken when it reaches commit`);continue}
-    wbT.push(`#${d.id} `+(d.pd!=null?`x${I.rd} = ${d.val} into p${d.pd}`:I.t==='B'?`${I.op} ${d.taken?'taken':'not taken'}${d.next!==d.predNext?(d.btbMiss?', guessed wrong: it was not in the branch target buffer, so fetch did not know it was a branch and carried straight on':', guessed wrong'):', guessed right'}${d.taken&&S.btbNew.length?'; it is added to the branch target buffer':''}`:`${I.op} done`));
-    if(I.t==='B'||I.t==='J'){S.act.add('br');
+    wbT.push(`#${d.id} `+(d.pd!=null?`x${I.rd} = ${d.val} into p${d.pd}`:I.t==='RT'?`ret back to ${hex(d.next*4)}, `+(d.next===d.predNext?`guessed right${d.rasSrc==='ras'?' by the return address stack':''}`:d.rasSrc==='btb'?`guessed wrong: fetch used where this ret went last time, ${hex(d.predNext*4)}, but this time it was called from somewhere else`:d.rasSrc==='ras'?`guessed wrong: the return address stack said ${hex(d.predNext*4)}`:`which fetch could not guess`):I.t==='B'?`${I.op} ${d.taken?'taken':'not taken'}${d.next!==d.predNext?(d.btbMiss?', guessed wrong: it was not in the branch target buffer, so fetch did not know it was a branch and carried straight on':', guessed wrong'):', guessed right'}${d.taken&&S.btbNew.length?'; it is added to the branch target buffer':''}`:`${I.op} done`));
+    if(isCtl(I)){S.act.add('br');
+      if(I.t==='RT'){S.st.ret++;S.lastT[I.pc]=d.next;btbPut(S,I,d.next);if(d.next!==d.predNext)S.st.retMis++}
       if(I.t==='B'){S.updPc=I.pc;S.st.br++;const k=I.pc&15;S.pred[k]=Math.max(0,Math.min(3,S.pred[k]+(d.taken?1:-1)));if(d.taken)btbPut(S,I)}
       if(d.next!==d.predNext){S.st.mis++;d.mis=1;S.act.add('mis');const k=squash(S,e=>e.id>d.id,c,{id:d.id,why:'branch'});S.pc=d.next;S.redir={by:d.id,to:d.next,k}}
     }
@@ -754,28 +841,32 @@ function step(S){
     const got=[];
     for(let k=0;k<cfg.w&&S.pc<S.P.prog.length;k++){
       const I=S.P.prog[S.pc],d={id:S.all.length+1,ins:I,st:'F',wait:'',ev:{},fC:c};S.all.push(d);
-      let known=true;
-      if(I.t==='J'||I.t==='B'){S.st.btbLook++;known=btbHas(S,I.pc);if(known)S.st.btbHit++;else d.btbMiss=1;if(cfg.btb)S.btbHot.push(I.pc%cfg.btb)}
-      const t=known&&(I.t==='J'||(I.t==='B'&&(cfg.bp==='t'||(cfg.bp==='2bit'&&S.pred[I.pc&15]>=2))));
-      d.predT=t;d.predNext=t?I.target:I.pc+1;S.pc=d.predNext;
+      let known=true,t=false,pn=I.pc+1;
+      if(isCtl(I)){S.st.btbLook++;known=btbHas(S,I.pc);if(known)S.st.btbHit++;else d.btbMiss=1;if(cfg.btb)S.btbHot.push(I.pc%cfg.btb)}
+      if(known){
+        if(I.t==='J'||I.t==='C'){t=true;pn=I.target;if(I.t==='C')rasPush(S,I.pc+1,d)}
+        else if(I.t==='B'){t=cfg.bp==='t'||(cfg.bp==='2bit'&&S.pred[I.pc&15]>=2);if(t)pn=I.target}
+        else if(I.t==='RT'){const g=retGuess(S,I,d);if(g){t=true;pn=g.to;d.rasSrc=g.src}else d.rasSrc='none'}
+      }
+      d.predT=t;d.predNext=pn;S.pc=pn;if(cfg.ras)d.rasAfter=[...S.ras];
       S.fl.push(d);mark(d,c,'F');got.push(d);
       // the fetch group is read as a whole; the slots behind a taken jump or branch are dropped at once
       if(t){for(let j=k+1,p=I.pc+1;j<cfg.w&&p<S.P.prog.length;j++,p++)S.fdrop.push(S.P.prog[p]);S.fdropWhy=lbWhy(I);S.st.fdrop=(S.st.fdrop||0)+S.fdrop.length;break}
     }
     if(got.length){S.act.add('fetch');const lb=got.at(-1),br=got.find(d=>d.ins.t==='B');if(br)S.predPc=br.ins.pc;
-      sn.fetch=`Fetched ${got.map(d=>`#${d.id} ${d.ins.op}`).join(', ')} from ${hex(pc0*4)}.`+(br&&br.btbMiss?` #${br.id} ${br.ins.op} is not in the branch target buffer, so fetch does not know it is a branch and carries straight on.`:br?` #${br.id} ${br.ins.op} is ${cfg.btb?'in the branch target buffer, and ':''}the branch predictor guesses it ${br.predT?`taken, so fetch jumps to ${hex(br.predNext*4)}`:'not taken, so fetch carries straight on'}.`:'')+(got.find(d=>d.ins.t==='J'&&d.btbMiss)?` #${got.find(d=>d.ins.t==='J').id} j is not in the branch target buffer, so fetch does not know it is a jump and carries straight on; decode will catch it.`:lb.ins.t==='J'?` #${lb.id} j is ${cfg.btb?'in the branch target buffer':'a jump'}, so fetch continues at its target, ${hex(S.pc*4)}.`:'')+(S.fdrop.length?` The fetch group also read ${S.fdrop.length===1?'the next slot':`the next ${S.fdrop.length} slots`} (${S.fdrop.map(I=>hex(I.pc*4)).join(', ')}), but ${S.fdrop.length===1?'it is':'they are'} behind the ${lb.ins.t==='J'?'jump':'branch guessed taken'}, so ${S.fdrop.length===1?'it is':'they are'} dropped straight away, before decode. That fetch bandwidth is lost this cycle.`:'')}
+      sn.fetch=fetchNote(S,got,pc0,cfg)}
     else sn.fetch='Nothing left to fetch.';
   }else sn.fetch='Stalled: decode still holds older instructions.';
-  if(S.redir)sn.fetch=(S.redir.jdec?`Decode found that #${S.redir.by} is a jump fetch did not know about: ${S.redir.k?`the ${S.redir.k} instruction${S.redir.k>1?'s':''} fetched after it ${S.redir.k>1?'were':'was'} thrown away, and `:''}fetch restarts at its target, ${hex(S.redir.to*4)}. `+(late?'':''):`Branch #${S.redir.by} was guessed wrong${S.redir.early?' (found out in decode)':''}: the ${S.redir.k} instructions fetched after it were thrown away, and fetch restarts at ${hex(S.redir.to*4)}. `)+(sn.fetch==='Nothing left to fetch.'?'':sn.fetch);
+  if(S.redir)sn.fetch=(S.redir.jdec?`Decode found that #${S.redir.by} is a ${{C:'call',RT:'return'}[S.all[S.redir.by-1].ins.t]||'jump'} fetch did not know about: ${S.redir.k?`the ${S.redir.k} instruction${S.redir.k>1?'s':''} fetched after it ${S.redir.k>1?'were':'was'} thrown away, and `:''}fetch restarts at its target, ${hex(S.redir.to*4)}. `+(late?'':''):`Branch #${S.redir.by} was guessed wrong${S.redir.early?' (found out in decode)':''}: the ${S.redir.k} instructions fetched after it were thrown away, and fetch restarts at ${hex(S.redir.to*4)}. `)+(sn.fetch==='Nothing left to fetch.'?'':sn.fetch);
   if(S.excNow)sn.fetch=`Exception: the front end was flushed${S.excNow.h!=null?` and fetch restarts at the handler, ${hex(S.excNow.h*4)}. `+(sn.fetch.startsWith('Fetched')?sn.fetch:''):', and fetching stops.'}`;
   {const f=S.cache.flat().find(w=>w.v&&w.f>c);sn.mem=S.memEv.length?S.memEv.join('; ')+'.':f?`Waiting for line ${hex(f.ln<<4)} to arrive from main memory in cycle ${f.f}.`:'No memory access.'}
   if(S.pc>=S.P.prog.length&&!S.fl.length&&!S.dl.length&&!S.rob.length)S.done=true;
 }
 function runAll(P,cfg){const S=init(P,cfg);while(!S.done&&S.cycle<MAXC)step(S);return S}
 /* ---------- page ---------- */
-let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,btb:8,bp:'2bit',miss:12},S=null,total=0,sel=null,hov=null,timer=null,exIdx=0,capped=false,anim=false,vert=false;
-const CFG=['w','rob','iq','prf','ooo','eb','btb','miss'];
-const DEF={w:'2',rob:'16',iq:'3',prf:'32',ooo:'1',eb:'0',btb:'8',bp:'2bit',miss:'12'};
+let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12},S=null,total=0,sel=null,hov=null,timer=null,exIdx=0,capped=false,anim=false,vert=false;
+const CFG=['w','rob','iq','prf','ooo','eb','btb','ras','miss'];
+const DEF={w:'2',rob:'16',iq:'3',prf:'32',ooo:'1',eb:'0',btb:'8',ras:'8',bp:'2bit',miss:'12'};
 
 function readCfg(){for(const k of CFG)cfg[k]=+$(k).value;cfg.bp=$('bp').value}
 function goto(k){S=init(P,cfg);while(S.cycle<k&&!S.done)step(S);render()}
@@ -795,8 +886,8 @@ function rebuild(keep){
 const hue=id=>(id*67)%360;
 const tr=(s,n)=>s.length>n?s.slice(0,Math.max(1,n-1))+'…':s;
 const T=(x,y,s,cls='',a)=>`<text x="${x}" y="${y}"${cls?` class="${cls}"`:''}${a?` text-anchor="${a}"`:''}>${esc(s)}</text>`;
-function vtxt(d){const I=d.ins;if(I.t==='B')return d.taken?'taken':'not taken';if(I.t==='J')return 'jump';if(I.t==='S')return `${d.sval} → ${hex(d.addr)}`;return hasDest(I)?`x${I.rd} = ${d.val}`:''}
-const ftag=d=>d.btbMiss?'not in BTB':d.ins.t==='B'?(d.predT?'guess T':'guess NT'):d.ins.t==='J'&&S.cfg.btb?'BTB hit':'';
+function vtxt(d){const I=d.ins;if(I.t==='B')return d.taken?'taken':'not taken';if(I.t==='J')return 'jump';if(I.t==='RT')return d.next!=null?`back to ${hex(d.next*4)}`:'';if(I.t==='C')return d.val!=null?`x1 = ${hex(d.val)} (return address)`:'';if(I.t==='S')return `${d.sval} → ${hex(d.addr)}`;return hasDest(I)?`x${I.rd} = ${d.val}`:''}
+const ftag=d=>d.btbMiss?'not in BTB':d.ins.t==='B'?(d.predT?'guess T':'guess NT'):d.ins.t==='RT'?(d.rasSrc==='none'?'no guess':`${d.rasSrc==='ras'?'RAS':'BTB'} → ${hex(d.predNext*4)}`):d.ins.t==='C'?(S.cfg.ras?'push RAS':'BTB hit'):d.ins.t==='J'&&S.cfg.btb?'BTB hit':'';
 const isWait=(d,c)=>d.st==='IQ'&&!d.src.every(s=>ready(s,c+1));
 const NEW=/[FDRIWC!]/;
 const MARK={WB:'✓',EX:'▸'};
@@ -886,16 +977,23 @@ function commitBox(x,y,w){
   return o;
 }
 function memRows(x,y,w){
-  const c=S.cycle;let o='';
-  S.cache.forEach((set,i)=>{const yy=y+i*18;o+=T(x,yy,`set ${i}`,'rk');set.forEach((v,j)=>o+=T(x+w*.27+j*w*.38,yy,v.v?hex(v.ln<<4)+(v.f>c?` ⧗${v.f}`:''):'—',v.v&&v.f>c?'hot':''))});
+  const c=S.cycle,lit={};let o='';
+  for(const e of S.cacheEv)if(e.set!=null)lit[e.set+'.'+e.way]=e.k;
+  S.cache.forEach((set,i)=>{const yy=y+i*18;o+=T(x,yy,`set ${i}`,'rk');set.forEach((v,j)=>{const cx=x+w*.27+j*w*.38,k=lit[i+'.'+j];
+    if(k)o+=`<rect class="hl${k==='hit'||k==='store'?'':' nwb'}" x="${cx-4}" y="${yy-12.5}" width="${w*.38-4}" height="17"/>`;
+    o+=T(cx,yy,v.v?hex(v.ln<<4)+(v.f>c?` ⧗${v.f}`:''):'—',v.v&&v.f>c?'hot':'')})});
   return o;
+}
+// one line per cache event this cycle, in plain words
+function cacheLines(){
+  return S.cacheEv.map(e=>e.k==='hit'?`#${e.id} lw ${hex(e.addr)}: hit, read ${e.val}`:e.k==='miss'?`#${e.id} lw ${hex(e.addr)}: miss, line from memory (c${e.arrive})`:e.k==='wait'?`#${e.id} lw ${hex(e.addr)}: line on its way (c${e.arrive})`:e.k==='fill'?`line ${hex(e.ln<<4)} arrived from memory`:e.k==='store'?`#${e.id} sw ${hex(e.addr)} = ${e.val} written`:`#${e.id} lw ${hex(e.addr)} = ${e.val} forwarded from #${e.from}`);
 }
 const robFmt=(cols,c)=>d=>{const w=isWait(d,c),m=MARK[d.st]||(w?'…':'○');return[cols===1?`#${d.id} ${d.ins.text}`:cols===2?`#${d.id} ${d.ins.op}`:`#${d.id}`,cols===1?(d.st==='WB'?(d.exc?'error':'done'):d.st==='EX'?'run':w?'wait':'ready'):(d.exc&&d.st==='WB'?'⚠':m),w]};
 const G=[{g:'alu',x:90,w:200,rs:'integer',name:'Integer units ×2',short:'Integer'},{g:'mul',x:330,w:180,rs:'mul / div',name:'Multiply / divide',short:'Mul / div'},{g:'mem',x:550,w:190,rs:'load / store',name:'Load / store unit',short:'Ld / st'}];
 
 /* branch target buffer: which addresses hold a branch or jump, and where it goes */
 function btbBox(x,y,w){
-  const n=S.cfg.btb,rh=18;let o='';
+  const n=S.cfg.btb,rh=16;let o='';
   if(!n){const h=48;return {o:`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+T(x+10,y+20,'Perfect: fetch knows')+T(x+10,y+38,'every branch and jump'),h}}
   // up to 8 entries are drawn as slots; a bigger buffer lists only the entries in use
   const used=S.btb.map((e,k)=>e?k:-1).filter(k=>k>=0),ks=n<=8?[...Array(n).keys()]:used.slice(0,8),rows=Math.max(ks.length,n<=8?n:2);
@@ -904,7 +1002,19 @@ function btbBox(x,y,w){
   if(n>8){o+=T(x+8,y+h-8,`${used.length} of ${n} entries in use`,'sm');if(!used.length)o+=T(x+8,y+33,'empty','dim')}
   for(const[i,k]of ks.entries()){const e=S.btb[k],yy=y+20+i*rh;
     if(nw.has(k))o+=`<rect class="hl nwb" x="${x+2}" y="${yy}" width="${w-4}" height="${rh-1}"/>`;else if(hot.has(k)&&e)o+=`<rect class="hl" x="${x+2}" y="${yy}" width="${w-4}" height="${rh-1}"/>`;
-    o+=e?T(x+8,yy+13,`${hex(e.pc*4)} ${e.op}`)+T(x+w-8,yy+13,hex(e.target*4),'r','end'):T(x+8,yy+13,'—','dim')}
+    o+=e?T(x+8,yy+12,`${hex(e.pc*4)} ${e.op}`)+T(x+w-8,yy+12,e.target==null?'?':hex(e.target*4),'r','end'):T(x+8,yy+12,'—','dim')}
+  return {o,h};
+}
+/* return address stack: top entry first */
+function rasBox(x,y,w){
+  const n=S.cfg.ras;
+  if(!n){const h=48;return {o:`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+T(x+10,y+20,'Off: ret guesses where')+T(x+10,y+38,'it went last time'),h}}
+  const per=Math.min(4,n),rows=Math.ceil(n/per),cw=(w-12)/per,h=40+rows*20,ev=S.rasEv.at(-1);
+  let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+T(x+8,y+15,'top first','sm')+T(x+w-8,y+15,`${S.ras.length} of ${n}`,'sm','end');
+  o+=T(x+8,y+h-8,ev?(ev.k==='push'?`push ${hex(ev.v*4)}${ev.lost!=null?', oldest lost':''}`:ev.k==='pop'?`pop ${hex(ev.v*4)}`:'empty: no guess'):'',ev?'sm hot':'sm');
+  const st=[...S.ras].reverse();
+  for(let i=0;i<n;i++){const cx=x+6+(i%per)*cw,cy=y+20+Math.floor(i/per)*20,v=st[i];
+    o+=`<rect class="rc${v==null?'':' pa'}${i===0&&ev?.k==='push'?' rnew':''}" x="${cx+1}" y="${cy}" width="${cw-2}" height="17"/>`+T(cx+cw/2,cy+12.5,v==null?'—':hex(v*4),v==null?'dim':'','middle')}
   return {o,h};
 }
 /* slots of the fetch group that were read but dropped because they sit behind a taken jump or branch */
@@ -920,7 +1030,8 @@ function diagramH(){
   const rh=17,top=62,fh=Math.max(2,cf.w)*22;
   const cols=cf.rob<=8?1:cf.rob<=16?2:4,per=Math.ceil(cf.rob/cols),rrh=Math.min(18,148/per),rw=240/cols,robB=top+per*rrh;
   const comY=Math.max(robB,top+fh)+34,regY=comY+64,prfY=regY+64+34,prfB=prfY+Math.ceil(cf.prf/8)*17;
-  const opY=prfB+40,opnY=opY+16,cfY=opY+32,rsTop=opY+54,rsH=cf.iq*rh,uTop=rsTop+rsH+38,uH=52,cdbY=uTop+uH+30;
+  const bb=btbBox(64,top+184,166),rsY=top+184+bb.h+32,rb=rasBox(64,rsY,166);
+  const opY=Math.max(prfB+40,rsY+rb.h+36),opnY=opY+16,cfY=opY+32,rsTop=opY+54,rsH=cf.iq*rh,uTop=rsTop+rsH+38,uH=52,cdbY=uTop+uH+30;
   const cdb=A.has('cdb'),mis=A.has('mis')&&!S.redir?.early,exc=A.has('exc');
   let o=DEFS;
   // 7 write back: the common data bus runs along the bottom into the physical registers, up the left into the reorder buffer, and across into every station
@@ -928,7 +1039,7 @@ function diagramH(){
   // branch result back to the predictor; exception flush back to fetch
   o+=W(`${G[0].x},${uTop+30} 52,${uTop+30} 52,${top+144} 110,${top+144} 110,${top+124}`,A.has('br'),true,mis?'mis':'');
   if(exc)o+=W(`740,${comY+15} 706,${comY+15} 706,${top+fh+16} 335,${top+fh+16} 335,${top+fh+2}`,true,true,'mis');
-  if(A.has('jdec'))o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,'mis')+T(528,top+fh+24,'decode found a jump','sm hot');
+  if(A.has('jdec'))o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,'mis')+T(528,top+fh+24,`decode found a ${{C:'call',RT:'return'}[S.all[S.redir.by-1].ins.t]||'jump'}`,'sm hot');
   else if(A.has('ebr')){const m=S.redir?.early;o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,m?'mis':'')+T(528,top+fh+24,m?'decode found a wrong guess':'beq / bne checked in decode','sm hot')}
   o+=W(`200,${top+40} 238,${top+40}`,A.has('fetch'))+W(`430,${top+fh/2} 468,${top+fh/2}`,S.dl.some(d=>d.ev[c]==='D'));
   o+=W(`565,${top+fh} 565,${opY}`,any('op:'),false)+W(`120,${opY} 600,${opY}`,any('op:'),false);
@@ -938,7 +1049,7 @@ function diagramH(){
   for(const g of G){const m=g.x+g.w-20;
     o+=W(`${g.x+40},${opY} ${g.x+40},${rsTop-2}`,A.has('op:'+g.g))+W(`${g.x+90},${opnY} ${g.x+90},${rsTop-2}`,A.has('opnd:'+g.g))+W(`${g.x+150},${cfY} ${g.x+150},${rsTop-2}`,cdb);
     o+=W(`${m},${rsTop+rsH} ${m},${uTop-2}`,A.has('iss:'+g.g))+W(`${m},${uTop+uH} ${m},${cdbY}`,A.has('cdb:'+g.g),false)}
-  o+=W(`740,${uTop+26} 778,${rsTop+60}`,A.has('mem')||A.has('store'))+W(`880,${rsTop+106} 880,${rsTop+142}`,S.cache.flat().some(w=>w.v&&w.f>c));
+  o+=W(`740,${uTop+26} 778,${rsTop+60}`,A.has('mem')||A.has('store'));
   // labels on the wires
   o+=T(116,top+140,mis?'wrong guess: redirect fetch':'branch result','sm'+(mis?' hot':''));
   if(exc)o+=T(420,top+fh+31,'exception: flush and redirect fetch','sm hot');
@@ -948,7 +1059,8 @@ function diagramH(){
   o+=`<text class="sm" text-anchor="middle" transform="translate(999 ${(comY+rsTop)/2+40}) rotate(90)">store data</text>`;
   // branch predictor, program
   o+=`<text x="20" y="${top-14}" class="lb">Branch predictor</text>`+predBox(20,top,180,4).o;
-  o+=`<text x="64" y="${top+176}" class="lb">Branch target buffer</text>`+btbBox(64,top+184,166).o;
+  o+=`<text x="64" y="${top+176}" class="lb">Branch target buffer</text>`+bb.o;
+  o+=`<text x="64" y="${rsY-8}" class="lb">Return address stack</text>`+rb.o;
   const py=top+fh+48;o+=`<text x="240" y="${py-10}" class="lb">Program</text>`+codeBox(240,py,300,opY-40-py);
   // 1 fetch, 2 decode
   o+=ST(240,top-14,1,'Fetch')+T(430,top-14,S.done?'done':`PC ${hex(S.pc*4)}`,'sm','end');
@@ -967,12 +1079,16 @@ function diagramH(){
   }
   // 6 memory
   o+=ST(780,rsTop-10,6,'Memory');
-  o+=`<rect class="bx" x="780" y="${rsTop}" width="200" height="106"/>`+T(790,rsTop+18,'L1 data cache','ut')+T(970,rsTop+18,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(790,rsTop+38,190);
+  const cl=cacheLines(),mT=rsTop+184,fly=[...S.cache.flat().filter(w=>w.v&&w.fill&&w.f>c).map(w=>w.ln),...S.cacheEv.filter(e=>e.k==='fill').map(e=>e.ln)];
+  o+=`<rect class="bx" x="780" y="${rsTop}" width="200" height="146"/>`+T(790,rsTop+18,'L1 data cache','ut')+T(970,rsTop+18,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(790,rsTop+38,190);
+  o+=`<line class="sep" x1="780" y1="${rsTop+108}" x2="980" y2="${rsTop+108}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(788,rsTop+124+i*16,tr(t,32),'cev hot')).join(''):T(788,rsTop+124,'no access this cycle','cev dim'));
+  // lines travel up from main memory into the cache; committed stores go down into memory
+  o+=W(`880,${mT} 880,${rsTop+148}`,fly.length>0)+T(874,rsTop+170,S.cacheEv.some(e=>e.k==='fill')?'line arrives':fly.length?'line on its way':'','sm hot','end')+W(`940,${rsTop+148} 940,${mT}`,A.has('store'))+T(946,rsTop+170,A.has('store')?'store':'','sm hot');
   const mk=Object.keys(S.mem).map(Number).sort((a,b)=>a-b),mr=Math.max(2,Math.min(4,Math.ceil(mk.length/2)));
-  o+=`<rect class="bx" x="780" y="${rsTop+144}" width="200" height="${mr*19+30}"/>`+T(790,rsTop+162,'Main memory','ut')+T(970,rsTop+162,mk.length>8?`${mk.length} words`:'','sm','end');
-  mk.slice(0,8).forEach((a,i)=>{const x=790+(i%2)*96,y=rsTop+182+Math.floor(i/2)*19;o+=T(x,y,hex(a),'rk')+T(x+86,y,String(S.mem[a]),'','end')});
-  if(!mk.length)o+=T(790,rsTop+182,'empty','dim');
-  return {o,w:1010,h:Math.max(cdbY+40,rsTop+144+mr*19+44)};
+  o+=`<rect class="bx" x="780" y="${mT}" width="200" height="${mr*19+30}"/>`+T(790,mT+18,'Main memory','ut')+T(970,mT+18,mk.length>8?`${mk.length} words`:'','sm','end');
+  mk.slice(0,8).forEach((a,i)=>{const x=790+(i%2)*96,y=mT+38+Math.floor(i/2)*19;if(fly.includes(a>>4))o+=`<rect class="hl nwb" x="${x-5}" y="${y-13}" width="94" height="17"/>`;o+=T(x,y,hex(a),'rk')+T(x+86,y,String(S.mem[a]),'','end')});
+  if(!mk.length)o+=T(790,mT+38,'empty','dim');
+  return {o,w:1010,h:Math.max(cdbY+40,mT+mr*19+44)};
 }
 
 /* ---------- narrow layout for phones: the same parts, top to bottom ---------- */
@@ -982,7 +1098,8 @@ function diagramV(){
   const down=(on,x=180,len=20)=>{o+=W(`${x},${y+2} ${x},${y+len}`,on);y+=len+14};
   head(0,'Program',S.done?'done':`PC ${hex(S.pc*4)}`);o+=codeBox(X,y,Wd,6*18+6);y+=6*18+6+(P.prog.length>6?24:10);
   head(0,'Branch predictor');const pb=predBox(X,y,Wd,3);o+=pb.o;y+=pb.h+26;
-  head(0,'Branch target buffer',S.cfg.btb?`${S.st.btbHit} of ${S.st.btbLook} found`:'');const bb=btbBox(X,y,Wd);o+=bb.o;y+=bb.h;down(A.has('fetch'));
+  head(0,'Branch target buffer',S.cfg.btb?`${S.st.btbHit} of ${S.st.btbLook} found`:'');const bb=btbBox(X,y,Wd);o+=bb.o;y+=bb.h+26;
+  head(0,'Return address stack');const rb=rasBox(X,y,Wd);o+=rb.o;y+=rb.h;down(A.has('fetch'));
   head(1,'Fetch');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,ftag(d),!!d.wait])+dropRows(X,y,Wd,22);y+=Math.max(2,cf.w)*22;down(S.dl.some(d=>d.ev[c]==='D'));
   head(2,'Decode');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);y+=Math.max(2,cf.w)*22;down(any('op:'),180,14);
   head(3,'Rename & dispatch',`${S.free.length} free physical registers`);
@@ -994,9 +1111,10 @@ function diagramV(){
   G.forEach((g,i)=>o+=unitBox(g,cx(i),y,cw,50,c,true));y+=50;
   // 6 memory hangs off the load / store unit
   o+=W(`${cx(2)+cw/2},${y} ${cx(2)+cw/2},${y+18}`,A.has('mem')||A.has('store'));
-  const my=y+20;o+=`<rect class="bx" x="${cx(1)}" y="${my}" width="${cw*2+8}" height="96"/>`+ST(cx(1)+8,my+17,6,'L1 cache','ut')+T(cx(1)+cw*2,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(cx(1)+8,my+36,cw*2-8);
-  G.slice(0,1).forEach((g,i)=>o+=W(`${cx(0)+cw/2},${y} ${cx(0)+cw/2},${my+112}`,A.has('cdb:'+g.g),false));
-  y=my+112;o+=W(`${X},${y} ${X+Wd},${y}`,A.has('cdb'),false)+W(`${cx(1)+cw/2},${my+96} ${cx(1)+cw/2},${y}`,A.has('cdb:mul')||A.has('cdb:mem'),false);
+  const my=y+20,cl=cacheLines(),mh=130;o+=`<rect class="bx" x="${cx(1)}" y="${my}" width="${cw*2+8}" height="${mh}"/>`+ST(cx(1)+8,my+17,6,'L1 cache','ut')+T(cx(1)+cw*2,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(cx(1)+8,my+36,cw*2-8);
+  o+=`<line class="sep" x1="${cx(1)}" y1="${my+96}" x2="${cx(1)+cw*2+8}" y2="${my+96}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(cx(1)+6,my+111+i*14,tr(t,30),'cev hot')).join(''):T(cx(1)+6,my+111,'no access this cycle','cev dim'));
+  G.slice(0,1).forEach((g,i)=>o+=W(`${cx(0)+cw/2},${y} ${cx(0)+cw/2},${my+mh+16}`,A.has('cdb:'+g.g),false));
+  y=my+mh+16;o+=W(`${X},${y} ${X+Wd},${y}`,A.has('cdb'),false)+W(`${cx(1)+cw/2},${my+mh} ${cx(1)+cw/2},${y}`,A.has('cdb:mul')||A.has('cdb:mem'),false);
   y+=20;o+=ST(X,y,7,'Write back · common data bus');y+=4;down(A.has('cdb'),180,16);
   const cols=cf.rob<=8?1:cf.rob<=16?2:4,per=Math.ceil(cf.rob/cols),rw=Wd/cols;
   head(0,'Reorder buffer',`${S.rob.length} of ${cf.rob}`);for(let k=0;k<cols;k++)o+=stack(X+k*rw,y,rw,per,18,S.rob.slice(k*per,(k+1)*per),robFmt(cols,c),'rob');y+=per*18;down(A.has('commit')||A.has('exc'));
@@ -1067,7 +1185,7 @@ function render(){
   $('scrub').max=total;$('scrub').value=c;
   $('back').disabled=c===0;$('step').disabled=S.done||c>=MAXC;
   const sd=sel&&S.all[sel-1];if(!sd)sel=null;
-  $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],...(S.cfg.btb?[[`${st.btbHit} of ${st.btbLook}`,'found in the branch target buffer']]:[]),[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
+  $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],...(S.cfg.btb?[[`${st.btbHit} of ${st.btbLook}`,'found in the branch target buffer']]:[]),...(st.ret?[[`${st.retMis} of ${st.ret}`,'returns guessed wrong']]:[]),[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
   const m=anim&&!matchMedia('(prefers-reduced-motion: reduce)').matches?snapPos():null;anim=false;
   const r=vert?diagramV():diagramH();
   $('dia').setAttribute('viewBox',`0 0 ${r.w} ${r.h}`);$('dia').classList.toggle('v',vert);$('dia').innerHTML=r.o;
@@ -1080,7 +1198,9 @@ function render(){
     if(sd.src)sd.src.forEach(s=>rows.push([`Input x${s.r}`,s.r?`p${s.p}${s.tag&&sd.st==='IQ'?`, from #${s.tag.id}${s.tag.readyAt!=null?`, ready in cycle ${s.tag.readyAt}`:''}`:` = ${val(s)}`}`:'0']));
     if(sd.pd!=null)rows.push(['Result',`x${I.rd} into p${sd.pd}; frees p${sd.old} when it commits`]);
     if(I.t==='B')rows.push(['Prediction',`${sd.predT?'taken':'not taken'}${sd.taken!=null?`, actually ${sd.taken?'taken':'not taken'}`:''}`]);
+    if(I.t==='RT')rows.push(['Guessed target',sd.rasSrc==='ras'?`${hex(sd.predNext*4)}, from the return address stack`:sd.rasSrc==='btb'?`${hex(sd.predNext*4)}, where it went last time`:'none']),sd.next!=null&&rows.push(['Actual target',hex(sd.next*4)]);
     if(sd.addr!=null)rows.push(['Memory address',hex(sd.addr)]);
+    if(sd.from)rows.push(['Data came from',sd.from]);
     $('why').innerHTML=`<h3>Selected instruction</h3><span class="who" style="--h:${hue(sd.id)}">#${sd.id} ${esc(I.text)}</span><div>${esc(msg)}</div><dl>${rows.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
   }else $('why').innerHTML=`<h3>Selected instruction</h3><p class="empty">Click any instruction in the diagram or the timeline to see where it is and what it is waiting for.</p>`;
   const rows=S.all.slice(-150),lo=Math.max(1,c-79),cols=[];for(let k=lo;k<=c;k++)cols.push(k);

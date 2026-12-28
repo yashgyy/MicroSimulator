@@ -118,20 +118,22 @@ done:
     addi x3, x2, 1      # needs x2: waits for the load
     addi x4, x0, 9      # independent: goes ahead
 `},
-{g:'Memory',name:'Cache hits and misses',cyc:8,tip:'The first load misses and brings in the whole 16-byte line. Loads to 0x104 and 0x108 then find it in the cache.',src:`# The first load misses in L1 and waits for memory.
-# The second load wants the same line, so it waits for
-# that same fill. Independent adds keep the core busy.
+{g:'Memory',name:'Cache hits and misses',cyc:5,tip:'The first load misses and asks main memory for the whole 16-byte line 0x100–0x10f. The loads from 0x104 and 0x108 want the same line, so they wait for that same fill instead of asking again. The line arrives in cycle 18. The last load runs after that and hits: it reads 8 straight from the cache. The cache box says what each access did.',src:`# The first load misses in L1 and waits for memory.
+# The next two want the same line, so they wait for that
+# same fill. Independent adds keep the core busy.
 .data 0x100 5 6 7 8
     li   x1, 0x100
-    lw   x2, 0(x1)      # miss
+    lw   x2, 0(x1)      # miss: the line comes from memory
     lw   x3, 4(x1)      # same line, already on its way
     add  x4, x2, x3
     li   x5, 10
     addi x6, x5, 1
     addi x7, x6, 1
     addi x8, x7, 1
-    lw   x9, 8(x1)      # hit once the line is in
+    lw   x9, 8(x1)      # same line again
     add  x10, x4, x9
+    sub  x12, x9, x9    # x12 = 0, but only once x9 has arrived
+    lw   x11, 0x10c(x12) # the line is in the cache now: a hit
 `},
 {g:'Memory',name:'Store, then load (forwarding)',cyc:7,tip:'The load from 0x400 takes its value straight from the store ahead of it, before the store reaches memory.',src:`# A load right after a store to the same address gets
 # its value straight from the store.
@@ -230,5 +232,41 @@ skip:
     addi x1, x1, 4
     addi x2, x2, -1
     bne  x2, x0, loop
+`},
+{g:'Functions',name:'Function call and return',cyc:4,tip:'Each call pushes the address after it onto the Return address stack, and each ret pops it, so fetch goes back to the right place without waiting for x1. The first time round, call and ret are not in the branch target buffer yet, so decode has to catch them. Set the return address stack to Off to compare: the buffer only remembers where the ret went last time, so the second return goes back to the wrong place (22 cycles instead of 15).',src:`# A function called from two places.
+# call saves the return address in x1 and jumps to the function;
+# ret jumps back to the address in x1.
+    li   x5, 3
+    call double         # x6 = 6
+    addi x7, x6, 1      # x7 = 7
+    li   x5, 10
+    call double         # x6 = 20
+    addi x8, x6, 1      # x8 = 21
+    j    done
+double:
+    add  x6, x5, x5
+    ret
+done:
+`},
+{g:'Functions',name:'Nested calls overflow the stack',cyc:8,cfg:{ras:2},tip:'This return address stack has only 2 entries, so the third call pushes the oldest return address off the bottom (cycle 8). The two inner returns are guessed right, but the last ret finds the stack empty and is guessed wrong. Set the return address stack to 8 entries: no wrong guesses, and 24 cycles instead of 28. The sw and lw save x1 in memory, as real programs do.',src:`# Calls nested three deep. Each function saves its return address
+# (x1) on a stack in memory before it calls the next one.
+    li   x14, 0x200     # stack pointer
+    call a
+    addi x10, x0, 1     # back in main
+    j    done
+a:  addi x14, x14, -4
+    sw   x1, 0(x14)     # save the return address
+    call b
+    lw   x1, 0(x14)     # restore it
+    addi x14, x14, 4
+    ret
+b:  addi x14, x14, -4
+    sw   x1, 0(x14)
+    call c
+    lw   x1, 0(x14)
+    addi x14, x14, 4
+    ret
+c:  addi x11, x0, 7
+    ret
+done:
 `}];
-

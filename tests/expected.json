@@ -252,7 +252,7 @@
   ]
  },
  "Cache hits and misses": {
-  "cycles": 24,
+  "cycles": 25,
   "done": true,
   "regs": [
    256,
@@ -265,7 +265,7 @@
    13,
    7,
    18,
-   0,
+   8,
    0,
    0,
    0,
@@ -437,6 +437,48 @@
    0,
    0,
    0,
+   0
+  ]
+ },
+ "Function call and return": {
+  "cycles": 15,
+  "done": true,
+  "regs": [
+   20,
+   0,
+   0,
+   0,
+   10,
+   20,
+   7,
+   21,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Nested calls overflow the stack": {
+  "cycles": 28,
+  "done": true,
+  "regs": [
+   8,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   7,
+   0,
+   0,
+   512,
    0
   ]
  }

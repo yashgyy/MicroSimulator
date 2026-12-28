@@ -15,9 +15,9 @@ function parse(src){
     const D=OPS[p.op];
     if(!D){errs.push(`Line ${p.ln+1}: unknown instruction "${p.op}"`);prog.push(null);continue}
     const a=p.args,I={op:p.op,t:D[0],ln:p.ln,pc:prog.length,rd:0,rs1:0,rs2:0,imm:0,target:0,labels:labAt[prog.length]||[]};
-    const need={R:3,I:3,LI:2,L:2,S:2,B:3,J:1}[I.t];
+    const need={R:3,I:3,LI:2,L:2,S:2,B:3,J:1,C:1,RT:0}[I.t];
     try{
-      if(a.length!==need)throw `${p.op} takes ${need} operand${need>1?'s':''}`;
+      if(a.length!==need)throw need?`${p.op} takes ${need} operand${need>1?'s':''}`:`${p.op} takes no operands`;
       const R=(i,f)=>{const r=reg(a[i]);if(r<0)throw `"${a[i]}" is not a register (x0 to x15)`;I[f]=r};
       const lab=s=>{if(!Object.hasOwn(labels,s))throw `there is no label "${s}"`;return labels[s]};
       switch(I.t){
@@ -27,6 +27,8 @@ function parse(src){
         case'L':case'S':{R(0,I.t==='L'?'rd':'rs2');const m=/^(.*)\((.+)\)$/.exec(a[1]);if(!m)throw 'write the address as offset(register), like 4(x1)';I.imm=m[1].trim()?num(m[1]):0;const r=reg(m[2]);if(r<0)throw `"${m[2]}" is not a register`;I.rs1=r;break}
         case'B':R(0,'rs1');R(1,'rs2');I.target=lab(a[2]);break;
         case'J':I.target=lab(a[0]);break;
+        case'C':I.rd=1;I.target=lab(a[0]);break;
+        case'RT':I.rs1=1;break;
       }
     }catch(e){errs.push(`Line ${p.ln+1}: ${e}`)}
     I.text=p.op+(a.length?' '+a.join(', '):'');prog.push(I);
@@ -46,8 +48,8 @@ function init(P,cfg){
     rob:[],iq:[],fl:[],dl:[],fdrop:[],units:UNITS.map(([name,cls])=>({name,cls,ops:[],last:-1,busy:0})),
     mem:{...P.mem},cache:[0,1,2,3].map(()=>[{v:0},{v:0}]),lru:0,pred:Array(16).fill(1),all:[],
     act:new Set(),cm:[],redir:null,sn:{},memEv:[],excNow:null,predPc:null,updPc:null,
-    btb:Array(cfg.btb||0).fill(null),btbHot:[],btbNew:[],
-    st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,btbLook:0,btbHit:0,late:0},done:!P.prog.length};
+    btb:Array(cfg.btb||0).fill(null),btbHot:[],btbNew:[],ras:[],rasC:[],rasEv:[],lastT:{},cacheEv:[],
+    st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,btbLook:0,btbHit:0,late:0,ret:0,retMis:0},done:!P.prog.length};
 }
 const mark=(d,c,L)=>{d.ev[c]=L};
 const ready=(s,c)=>!s.tag||(s.tag.readyAt!=null&&c>=s.tag.readyAt);
@@ -59,17 +61,19 @@ const archVal=(S,r)=>S.prf[S.cmap[r]];
 function look(S,addr,c){
   const ln=addr>>4,set=S.cache[ln&3],t=ln>>2;S.lru++;
   let w=set.find(x=>x.v&&x.t===t);
-  if(w){w.u=S.lru;const left=w.f-(c+1);
-    if(left>HIT){S.st.miss++;return{lat:left,note:`L1 miss, but line ${hex(ln<<4)} is already on its way`}}
-    S.st.hit++;return{lat:HIT,note:'L1 hit'}}
-  S.st.miss++;w=victim(set);Object.assign(w,{v:1,t,ln,u:S.lru,f:c+1+S.cfg.miss});
-  return{lat:S.cfg.miss,note:`L1 miss: line ${hex(ln<<4)} comes from main memory`};
+  const si=ln&3;
+  if(w){w.u=S.lru;const left=w.f-(c+1),way=set.indexOf(w);
+    if(left>HIT){S.st.miss++;return{lat:left,kind:'wait',set:si,way,ln,arrive:w.f,note:`L1 miss, but line ${hex(ln<<4)} is already on its way from memory (cycle ${w.f})`}}
+    S.st.hit++;return{lat:HIT,kind:'hit',set:si,way,ln,note:`L1 hit in set ${si}, way ${way}`}}
+  S.st.miss++;w=victim(set);const old=w.v?w.ln:null;Object.assign(w,{v:1,t,ln,u:S.lru,f:c+1+S.cfg.miss,fill:1});
+  return{lat:S.cfg.miss,kind:'miss',set:si,way:set.indexOf(w),ln,old,arrive:w.f,note:`L1 miss in set ${si}: line ${hex(ln<<4)}–${hex((ln<<4)+15)} is requested from main memory${old!=null?`, replacing ${hex(old<<4)}`:''}`};
 }
 function storeLine(S,addr,c){
   const ln=addr>>4,set=S.cache[ln&3],t=ln>>2;S.lru++;
   let w=set.find(x=>x.v&&x.t===t);
+  const hit=!!w;
   if(!w){w=victim(set);Object.assign(w,{v:1,t,ln,f:c})}
-  w.u=S.lru;
+  w.u=S.lru;return{set:ln&3,way:set.indexOf(w),hit};
 }
 
 // throw away every instruction that matches, give back its physical register, and rebuild the map
@@ -79,6 +83,8 @@ function squash(S,young,c,by){
   for(const q of['rob','iq','fl','dl']){S[q].filter(young).forEach(kill);S[q]=S[q].filter(d=>!young(d))}
   for(const u of S.units){u.ops.filter(young).forEach(d=>{kill(d);if(d.ins.op==='div')u.busy=c});u.ops=u.ops.filter(d=>!young(d))}
   S.map=[...S.cmap];for(const d of S.rob)if(d.pd!=null)S.map[d.ins.rd]=d.pd;
+  // the return address stack goes back to how it was just after the instruction that caused the flush
+  if(S.cfg.ras){if(by.why==='exception')S.ras=[...S.rasC];else{const b=S.all[by.id-1];if(b?.rasAfter)S.ras=[...b.rasAfter]}}
   S.free.sort((a,b)=>a-b);S.st.squash+=k;
   return k;
 }
@@ -89,10 +95,18 @@ function earlyBr(S,c,cfg){
   const out=[];
   for(let i=0;i<S.dl.length;i++){
     const d=S.dl[i],I=d.ins;
-    if(I.t==='J'&&d.btbMiss){
-      d.predNext=I.target;S.st.late++;btbPut(S,I);S.act.add('jdec');
-      const n=squash(S,e=>e.id>d.id,c,{id:d.id,why:'jump'});S.redir={by:d.id,to:I.target,k:n,jdec:1,seq:S.pc};S.pc=I.target;
-      out.push(` #${d.id} j: decode sees that it is a jump. Fetch did not know, because it was not in the branch target buffer, so it carried straight on; ${n?`the ${n} instruction${n>1?'s':''} fetched after it ${n>1?'are':'is'} thrown away, `:''}fetch is redirected to ${hex(I.target*4)}, and the jump is added to the branch target buffer.`);
+    if(isJmp(I)&&d.btbMiss){
+      let to=I.target,extra='';
+      if(I.t==='C'){rasPush(S,I.pc+1,d);if(cfg.ras)extra=` It also pushes the return address, ${hex((I.pc+1)*4)}, onto the return address stack.`}
+      if(I.t==='RT'){btbPut(S,I,null);S.st.late++;
+        const g=cfg.ras&&S.ras.length?S.ras.pop():null;
+        if(g==null){if(cfg.ras)S.rasEv.push({k:'empty',id:d.id});d.rasSrc='none';out.push(` #${d.id} ret: decode sees that it is a return, but ${cfg.ras?'the return address stack is empty':'there is no return address stack'}, so there is no guess for where it goes back to. Fetch carries on, and the ret is checked when it reads x1.`);continue}
+        S.rasEv.push({k:'pop',v:g,id:d.id});d.rasSrc='ras';to=g}
+      else{btbPut(S,I);S.st.late++}
+      if(cfg.ras)d.rasAfter=[...S.ras];
+      d.predNext=to;S.act.add('jdec');
+      const n=squash(S,e=>e.id>d.id,c,{id:d.id,why:'jump'});S.redir={by:d.id,to,k:n,jdec:1,seq:S.pc};S.pc=to;
+      out.push(` #${d.id} ${I.op}: decode sees that it is a ${I.t==='C'?'call':I.t==='RT'?'return':'jump'}. Fetch did not know, because it was not in the branch target buffer, so it carried straight on; ${n?`the ${n} instruction${n>1?'s':''} fetched after it ${n>1?'are':'is'} thrown away, `:''}${I.t==='RT'?`it pops ${hex(to*4)} off the return address stack, and fetch is redirected there`:`fetch is redirected to ${hex(to*4)}`}. The ${I.op} is added to the branch target buffer.`+extra);
       break;
     }
     if(!cfg.eb||(I.op!=='beq'&&I.op!=='bne'))continue;
@@ -111,9 +125,30 @@ function earlyBr(S,c,cfg){
 
 /* branch target buffer: tells fetch which addresses hold a branch or jump, and where it goes.
    Size 0 means perfect: fetch always knows. */
-const lbWhy=I=>I.t==='J'?'jump':'taken';
+const lbWhy=I=>isJmp(I)?'jump':'taken';
 function btbHas(S,pc){const n=S.cfg.btb;if(!n)return true;const e=S.btb[pc%n];return !!e&&e.pc===pc}
-function btbPut(S,I){const n=S.cfg.btb;if(!n||btbHas(S,I.pc))return;const k=I.pc%n;S.btb[k]={pc:I.pc,op:I.op,target:I.target,old:S.btb[k]};S.btbNew.push(k)}
+function btbPut(S,I,target=I.target){const n=S.cfg.btb;if(!n)return;const k=I.pc%n;if(btbHas(S,I.pc)){if(target!=null)S.btb[k].target=target;return}S.btb[k]={pc:I.pc,op:I.op,target,old:S.btb[k]};S.btbNew.push(k)}
+/* return address stack: call pushes the address after it, ret pops the top to guess where it goes back to.
+   Size 0 means off: ret then uses the target the branch target buffer saw last time. */
+function rasPush(S,v,d){const n=S.cfg.ras;if(!n)return;let lost=null;if(S.ras.length>=n)lost=S.ras.shift();S.ras.push(v);S.rasEv.push({k:'push',v,id:d.id,lost})}
+function retGuess(S,I,d){
+  if(S.cfg.ras){if(S.ras.length){const v=S.ras.pop();S.rasEv.push({k:'pop',v,id:d.id});return{to:v,src:'ras'}}S.rasEv.push({k:'empty',id:d.id})}
+  const t=S.cfg.btb?S.btb[I.pc%S.cfg.btb]?.target:S.lastT[I.pc];
+  return t!=null?{to:t,src:'btb'}:null;
+}
+function fetchNote(S,got,pc0,cfg){
+  let t=`Fetched ${got.map(d=>`#${d.id} ${d.ins.op}`).join(', ')} from ${hex(pc0*4)}.`;
+  for(const d of got){const I=d.ins;if(!isCtl(I))continue;
+    if(d.btbMiss){t+=` #${d.id} ${I.op} is not in the branch target buffer, so fetch does not know it is a ${I.t==='B'?'branch':I.t==='C'?'call':I.t==='RT'?'return':'jump'} and carries straight on${I.t==='B'?'':'; decode will catch it'}.`;continue}
+    const inB=cfg.btb?'is in the branch target buffer':'is known';
+    if(I.t==='B')t+=` #${d.id} ${I.op} ${cfg.btb?'is in the branch target buffer, and ':'is a branch: '}the branch predictor guesses it ${d.predT?`taken, so fetch jumps to ${hex(d.predNext*4)}`:'not taken, so fetch carries straight on'}.`;
+    else if(I.t==='J')t+=` #${d.id} j ${inB}, so fetch continues at its target, ${hex(d.predNext*4)}.`;
+    else if(I.t==='C')t+=` #${d.id} call ${inB}: fetch jumps to ${hex(d.predNext*4)}${cfg.ras?` and pushes the return address, ${hex((I.pc+1)*4)}, onto the return address stack`:''}.`;
+    else t+=` #${d.id} ret: `+(d.rasSrc==='ras'?`fetch pops ${hex(d.predNext*4)} off the return address stack and continues there, without waiting for x1.`:d.rasSrc==='btb'?`${cfg.ras?'the return address stack is empty, so ':'there is no return address stack, so '}fetch guesses it goes where it went last time, ${hex(d.predNext*4)}.`:`fetch has no guess for where it goes back to, so it carries straight on.`);
+  }
+  if(S.fdrop.length){const n=S.fdrop.length;t+=` The fetch group also read ${n===1?'the next slot':`the next ${n} slots`} (${S.fdrop.map(I=>hex(I.pc*4)).join(', ')}), but ${n===1?'it is':'they are'} behind the ${S.fdropWhy==='jump'?got.at(-1).ins.op:'branch guessed taken'}, so ${n===1?'it is':'they are'} dropped straight away, before decode. That fetch bandwidth is lost this cycle.`}
+  return t;
+}
 
 function exec(S,d,u,c){
   const I=d.ins,D=OPS[I.op],[a,b]=d.src.map(val);let lat=LAT[D[1]]||1;d.note='';
@@ -123,12 +158,17 @@ function exec(S,d,u,c){
     case'LI':d.val=I.imm;break;
     case'B':d.taken=D[2](a,b);d.next=d.taken?I.target:I.pc+1;break;
     case'J':d.taken=true;d.next=I.target;break;
+    case'C':d.val=(I.pc+1)*4;d.taken=true;d.next=I.target;d.note=`return address ${hex(d.val)}`;break;
+    case'RT':{const t=a/4;if(a%4||t<0||t>S.P.prog.length){d.exc=`bad return address ${hex(a)}`;d.next=I.pc+1;d.note=d.exc}else{d.taken=true;d.next=t;d.note=`back to ${hex(a)}`}break}
     case'S':d.addr=a+I.imm;d.sval=b;lat=1;if(badAddr(d.addr)){d.exc=`bad address ${hex(d.addr)}`;d.note=d.exc}else d.note=`address ${hex(d.addr)}`;break;
     case'L':{d.addr=a+I.imm;
       if(badAddr(d.addr)){d.exc=`bad address ${hex(d.addr)}`;d.val=0;lat=1;d.note=d.exc;break}
       const st=[...S.rob].reverse().find(e=>e.id<d.id&&e.ins.t==='S'&&e.addr===d.addr&&!e.exc);
-      if(st){d.val=st.sval;lat=2;S.st.fwd++;d.note=`value forwarded from store #${st.id}`;S.memEv.push(`#${d.id} lw ${hex(d.addr)}: took the value from store #${st.id}, no cache access needed`)}
-      else{const r=look(S,d.addr,c);d.val=S.mem[d.addr]|0;lat=1+r.lat;d.note=r.note;S.act.add('mem');S.memEv.push(`#${d.id} lw ${hex(d.addr)}: ${r.note} (${r.lat} cycles)`)}}
+      if(st){d.val=st.sval;lat=2;S.st.fwd++;d.note=`value forwarded from store #${st.id}`;d.from=`store #${st.id}, forwarded (no cache access)`;S.cacheEv.push({k:'fwd',id:d.id,addr:d.addr,val:d.val,from:st.id});S.memEv.push(`#${d.id} lw ${hex(d.addr)}: took the value ${d.val} from store #${st.id}, no cache access needed`)}
+      else{const r=look(S,d.addr,c);d.val=S.mem[d.addr]|0;lat=1+r.lat;d.note=r.note;S.act.add('mem');
+        d.from=r.kind==='hit'?`L1 cache, set ${r.set} way ${r.way} (hit)`:`main memory, via the L1 cache (miss; the line arrives in cycle ${r.arrive})`;
+        S.cacheEv.push({k:r.kind,id:d.id,addr:d.addr,val:d.val,set:r.set,way:r.way,ln:r.ln,arrive:r.arrive});
+        S.memEv.push(`#${d.id} lw ${hex(d.addr)}: `+(r.kind==='hit'?`${r.note}: read ${d.val} from the cache (${r.lat} cycles)`:`${r.note}; the value ${d.val} reaches the load in ${r.lat} cycles`))}}
   }
   u.last=c;if(I.op==='div')u.busy=c+lat;
   Object.assign(d,{issueAt:c,lat,readyAt:c+lat,doneAt:c+lat+1,fu:u.name,st:'EX',wait:''});
@@ -152,7 +192,8 @@ function issue(S,c){
 function step(S){
   if(S.done)return;
   const c=++S.cycle,cfg=S.cfg,sn=S.sn={};
-  S.cm=[];S.act=new Set();S.redir=null;S.btbHot=[];S.btbNew=[];S.fdrop=[];S.fdropWhy='';S.memEv=[];S.predPc=null;S.updPc=null;S.excNow=null;
+  S.cm=[];S.act=new Set();S.redir=null;S.btbHot=[];S.btbNew=[];S.fdrop=[];S.fdropWhy='';S.rasEv=[];S.cacheEv=[];S.memEv=[];S.predPc=null;S.updPc=null;S.excNow=null;
+  S.cache.forEach((set,si)=>set.forEach((w,way)=>{if(w.v&&w.fill&&w.f===c){w.fill=0;S.cacheEv.push({k:'fill',set:si,way,ln:w.ln});S.memEv.push(`Line ${hex(w.ln<<4)}–${hex((w.ln<<4)+15)} arrived from main memory and was written into set ${si}, way ${way}`)}}));
   // 8 commit: oldest first, in program order; an exception is taken here
   let n=0;
   while(n<cfg.w&&S.rob[0]?.st==='WB'&&S.rob[0].wbAt<c){
@@ -165,7 +206,8 @@ function step(S){
       break;
     }
     S.rob.shift();n++;
-    if(I.t==='S'){S.mem[d.addr]=d.sval;storeLine(S,d.addr,c);S.memEv.push(`#${d.id} sw wrote ${d.sval} to ${hex(d.addr)} as it committed`)}
+    if(cfg.ras){if(I.t==='C'){if(S.rasC.length>=cfg.ras)S.rasC.shift();S.rasC.push(I.pc+1)}else if(I.t==='RT')S.rasC.pop()}
+    if(I.t==='S'){S.mem[d.addr]=d.sval;const r=storeLine(S,d.addr,c);S.cacheEv.push({k:'store',id:d.id,addr:d.addr,val:d.sval,set:r.set,way:r.way});S.memEv.push(`#${d.id} sw wrote ${d.sval} to ${hex(d.addr)} as it committed: into the L1 cache (set ${r.set}, way ${r.way}${r.hit?'':', line allocated'}) and main memory`)}
     if(d.pd!=null){S.cmap[I.rd]=d.pd;if(d.old)S.free.push(d.old)}
     d.st='C';d.cAt=c;mark(d,c,'C');S.st.commit++;S.cm.push(d);S.act.add(I.t==='S'?'store':'commit');
   }
@@ -182,8 +224,9 @@ function step(S){
     const I=d.ins;
     if(d.pd!=null)S.prf[d.pd]=d.val;
     if(d.exc){wbT.push(`#${d.id} ${I.op} hit a problem (${d.exc}). It is only marked for now; the exception is taken when it reaches commit`);continue}
-    wbT.push(`#${d.id} `+(d.pd!=null?`x${I.rd} = ${d.val} into p${d.pd}`:I.t==='B'?`${I.op} ${d.taken?'taken':'not taken'}${d.next!==d.predNext?(d.btbMiss?', guessed wrong: it was not in the branch target buffer, so fetch did not know it was a branch and carried straight on':', guessed wrong'):', guessed right'}${d.taken&&S.btbNew.length?'; it is added to the branch target buffer':''}`:`${I.op} done`));
-    if(I.t==='B'||I.t==='J'){S.act.add('br');
+    wbT.push(`#${d.id} `+(d.pd!=null?`x${I.rd} = ${d.val} into p${d.pd}`:I.t==='RT'?`ret back to ${hex(d.next*4)}, `+(d.next===d.predNext?`guessed right${d.rasSrc==='ras'?' by the return address stack':''}`:d.rasSrc==='btb'?`guessed wrong: fetch used where this ret went last time, ${hex(d.predNext*4)}, but this time it was called from somewhere else`:d.rasSrc==='ras'?`guessed wrong: the return address stack said ${hex(d.predNext*4)}`:`which fetch could not guess`):I.t==='B'?`${I.op} ${d.taken?'taken':'not taken'}${d.next!==d.predNext?(d.btbMiss?', guessed wrong: it was not in the branch target buffer, so fetch did not know it was a branch and carried straight on':', guessed wrong'):', guessed right'}${d.taken&&S.btbNew.length?'; it is added to the branch target buffer':''}`:`${I.op} done`));
+    if(isCtl(I)){S.act.add('br');
+      if(I.t==='RT'){S.st.ret++;S.lastT[I.pc]=d.next;btbPut(S,I,d.next);if(d.next!==d.predNext)S.st.retMis++}
       if(I.t==='B'){S.updPc=I.pc;S.st.br++;const k=I.pc&15;S.pred[k]=Math.max(0,Math.min(3,S.pred[k]+(d.taken?1:-1)));if(d.taken)btbPut(S,I)}
       if(d.next!==d.predNext){S.st.mis++;d.mis=1;S.act.add('mis');const k=squash(S,e=>e.id>d.id,c,{id:d.id,why:'branch'});S.pc=d.next;S.redir={by:d.id,to:d.next,k}}
     }
@@ -227,19 +270,23 @@ function step(S){
     const got=[];
     for(let k=0;k<cfg.w&&S.pc<S.P.prog.length;k++){
       const I=S.P.prog[S.pc],d={id:S.all.length+1,ins:I,st:'F',wait:'',ev:{},fC:c};S.all.push(d);
-      let known=true;
-      if(I.t==='J'||I.t==='B'){S.st.btbLook++;known=btbHas(S,I.pc);if(known)S.st.btbHit++;else d.btbMiss=1;if(cfg.btb)S.btbHot.push(I.pc%cfg.btb)}
-      const t=known&&(I.t==='J'||(I.t==='B'&&(cfg.bp==='t'||(cfg.bp==='2bit'&&S.pred[I.pc&15]>=2))));
-      d.predT=t;d.predNext=t?I.target:I.pc+1;S.pc=d.predNext;
+      let known=true,t=false,pn=I.pc+1;
+      if(isCtl(I)){S.st.btbLook++;known=btbHas(S,I.pc);if(known)S.st.btbHit++;else d.btbMiss=1;if(cfg.btb)S.btbHot.push(I.pc%cfg.btb)}
+      if(known){
+        if(I.t==='J'||I.t==='C'){t=true;pn=I.target;if(I.t==='C')rasPush(S,I.pc+1,d)}
+        else if(I.t==='B'){t=cfg.bp==='t'||(cfg.bp==='2bit'&&S.pred[I.pc&15]>=2);if(t)pn=I.target}
+        else if(I.t==='RT'){const g=retGuess(S,I,d);if(g){t=true;pn=g.to;d.rasSrc=g.src}else d.rasSrc='none'}
+      }
+      d.predT=t;d.predNext=pn;S.pc=pn;if(cfg.ras)d.rasAfter=[...S.ras];
       S.fl.push(d);mark(d,c,'F');got.push(d);
       // the fetch group is read as a whole; the slots behind a taken jump or branch are dropped at once
       if(t){for(let j=k+1,p=I.pc+1;j<cfg.w&&p<S.P.prog.length;j++,p++)S.fdrop.push(S.P.prog[p]);S.fdropWhy=lbWhy(I);S.st.fdrop=(S.st.fdrop||0)+S.fdrop.length;break}
     }
     if(got.length){S.act.add('fetch');const lb=got.at(-1),br=got.find(d=>d.ins.t==='B');if(br)S.predPc=br.ins.pc;
-      sn.fetch=`Fetched ${got.map(d=>`#${d.id} ${d.ins.op}`).join(', ')} from ${hex(pc0*4)}.`+(br&&br.btbMiss?` #${br.id} ${br.ins.op} is not in the branch target buffer, so fetch does not know it is a branch and carries straight on.`:br?` #${br.id} ${br.ins.op} is ${cfg.btb?'in the branch target buffer, and ':''}the branch predictor guesses it ${br.predT?`taken, so fetch jumps to ${hex(br.predNext*4)}`:'not taken, so fetch carries straight on'}.`:'')+(got.find(d=>d.ins.t==='J'&&d.btbMiss)?` #${got.find(d=>d.ins.t==='J').id} j is not in the branch target buffer, so fetch does not know it is a jump and carries straight on; decode will catch it.`:lb.ins.t==='J'?` #${lb.id} j is ${cfg.btb?'in the branch target buffer':'a jump'}, so fetch continues at its target, ${hex(S.pc*4)}.`:'')+(S.fdrop.length?` The fetch group also read ${S.fdrop.length===1?'the next slot':`the next ${S.fdrop.length} slots`} (${S.fdrop.map(I=>hex(I.pc*4)).join(', ')}), but ${S.fdrop.length===1?'it is':'they are'} behind the ${lb.ins.t==='J'?'jump':'branch guessed taken'}, so ${S.fdrop.length===1?'it is':'they are'} dropped straight away, before decode. That fetch bandwidth is lost this cycle.`:'')}
+      sn.fetch=fetchNote(S,got,pc0,cfg)}
     else sn.fetch='Nothing left to fetch.';
   }else sn.fetch='Stalled: decode still holds older instructions.';
-  if(S.redir)sn.fetch=(S.redir.jdec?`Decode found that #${S.redir.by} is a jump fetch did not know about: ${S.redir.k?`the ${S.redir.k} instruction${S.redir.k>1?'s':''} fetched after it ${S.redir.k>1?'were':'was'} thrown away, and `:''}fetch restarts at its target, ${hex(S.redir.to*4)}. `+(late?'':''):`Branch #${S.redir.by} was guessed wrong${S.redir.early?' (found out in decode)':''}: the ${S.redir.k} instructions fetched after it were thrown away, and fetch restarts at ${hex(S.redir.to*4)}. `)+(sn.fetch==='Nothing left to fetch.'?'':sn.fetch);
+  if(S.redir)sn.fetch=(S.redir.jdec?`Decode found that #${S.redir.by} is a ${{C:'call',RT:'return'}[S.all[S.redir.by-1].ins.t]||'jump'} fetch did not know about: ${S.redir.k?`the ${S.redir.k} instruction${S.redir.k>1?'s':''} fetched after it ${S.redir.k>1?'were':'was'} thrown away, and `:''}fetch restarts at its target, ${hex(S.redir.to*4)}. `+(late?'':''):`Branch #${S.redir.by} was guessed wrong${S.redir.early?' (found out in decode)':''}: the ${S.redir.k} instructions fetched after it were thrown away, and fetch restarts at ${hex(S.redir.to*4)}. `)+(sn.fetch==='Nothing left to fetch.'?'':sn.fetch);
   if(S.excNow)sn.fetch=`Exception: the front end was flushed${S.excNow.h!=null?` and fetch restarts at the handler, ${hex(S.excNow.h*4)}. `+(sn.fetch.startsWith('Fetched')?sn.fetch:''):', and fetching stops.'}`;
   {const f=S.cache.flat().find(w=>w.v&&w.f>c);sn.mem=S.memEv.length?S.memEv.join('; ')+'.':f?`Waiting for line ${hex(f.ln<<4)} to arrive from main memory in cycle ${f.f}.`:'No memory access.'}
   if(S.pc>=S.P.prog.length&&!S.fl.length&&!S.dl.length&&!S.rob.length)S.done=true;
