@@ -172,8 +172,8 @@ function exec(S,d,u,c){
       d.past=S.rob.filter(e=>e.id<d.id&&e.ins.t==='S'&&e.addr==null).map(e=>e.id);
       const st=[...S.rob].reverse().find(e=>e.id<d.id&&e.ins.t==='S'&&e.addr===d.addr&&!e.exc);d.fromSt=st?st.id:0;
       const asT=v=>I.op==='flw'?(+v||0):v|0;
-      if(st){d.val=asT(st.sval);lat=2;S.st.fwd++;d.note=`value forwarded from store #${st.id}`;d.from=`store #${st.id}, forwarded (no cache access)`;S.cacheEv.push({k:'fwd',id:d.id,addr:d.addr,val:d.val,from:st.id});S.memEv.push(`#${d.id} ${I.op} ${hex(d.addr)}: took the value ${fv(d.val)} from store #${st.id}, no cache access needed`)}
-      else{const r=look(S,d.addr,c);d.val=asT(S.mem[d.addr]);lat=1+r.lat;d.note=r.note+(d.past.length?` · went ahead of store #${d.past.join(', #')}`:'');S.act.add('mem');S.touch[d.addr]={k:'r',id:d.id,c,val:d.val};
+      if(st){d.lsrc='st';d.val=asT(st.sval);lat=2;S.st.fwd++;d.note=`value forwarded from store #${st.id}`;d.from=`store #${st.id}, forwarded (no cache access)`;S.cacheEv.push({k:'fwd',id:d.id,addr:d.addr,val:d.val,from:st.id});S.memEv.push(`#${d.id} ${I.op} ${hex(d.addr)}: took the value ${fv(d.val)} from store #${st.id}, no cache access needed`)}
+      else{const r=look(S,d.addr,c);d.lsrc=r.kind;d.val=asT(S.mem[d.addr]);lat=1+r.lat;d.note=r.note+(d.past.length?` · went ahead of store #${d.past.join(', #')}`:'');S.act.add('mem');S.touch[d.addr]={k:'r',id:d.id,c,val:d.val};
         d.from=r.kind==='hit'?`L1 cache, set ${r.set} way ${r.way} (hit)`:`main memory, via the L1 cache (miss; the line arrives in cycle ${r.arrive})`;
         S.cacheEv.push({k:r.kind,id:d.id,addr:d.addr,val:d.val,set:r.set,way:r.way,ln:r.ln,arrive:r.arrive});
         S.memEv.push(`#${d.id} ${I.op} ${hex(d.addr)}: `+(r.kind==='hit'?`${r.note}: read ${fv(d.val)} from the cache (${r.lat} cycles)`:`${r.note}; the value ${fv(d.val)} reaches the load in ${r.lat} cycles`))}}
@@ -257,10 +257,13 @@ function step(S){
   const ren=[];let stall='';S.renStall='';
   while(S.dl.length&&ren.length<cfg.w){
     const d=S.dl[0],g=grp(d.ins);
-    if(S.rob.length>=cfg.rob)stall=`The reorder buffer is full (${cfg.rob} entries); it waits for the oldest instruction to commit.`;
-    else if(!d.early&&S.iq.filter(e=>grp(e.ins)===g).length>=cfg.iq)stall=`The ${GN[g]} reservation stations are all taken (${cfg.iq}).`;
-    else if(hasDest(d.ins)&&!freeOf(S,d.ins.rd).length)stall=isF(d.ins.rd)?`No free FP physical registers: all ${cfg.fprf||32} are in use until an older instruction commits and frees one.`:`No free physical registers: all ${cfg.prf} are in use until an older instruction commits and frees one.`;
-    if(stall){d.wait=stall;S.renStall=S.rob.length>=cfg.rob?'reorder buffer full':hasDest(d.ins)&&!freeOf(S,d.ins.rd).length&&!(S.iq.filter(e=>grp(e.ins)===g).length>=cfg.iq)?(isF(d.ins.rd)?'no free FP registers':'no free registers'):GN[g]+' stations full';break}
+    // a load or store also needs a free entry in the load or store queue, which it keeps until it commits
+    const qk=d.ins.t==='L'||d.ins.t==='S'?d.ins.t:null,qn=qk&&S.rob.filter(e=>e.ins.t===qk).length,qmax=cfg.lsq||Infinity;let why='';
+    if(S.rob.length>=cfg.rob){stall=`The reorder buffer is full (${cfg.rob} entries); it waits for the oldest instruction to commit.`;why='reorder buffer full'}
+    else if(!d.early&&S.iq.filter(e=>grp(e.ins)===g).length>=cfg.iq){stall=`The ${GN[g]} reservation stations are all taken (${cfg.iq}).`;why=GN[g]+' stations full'}
+    else if(qk&&qn>=qmax){const nm=qk==='L'?'load':'store';stall=`The ${nm} queue is full (${qmax} entries): every ${nm} keeps its entry until it commits, so this one waits for the oldest ${nm} to commit.`;why=nm+' queue full'}
+    else if(hasDest(d.ins)&&!freeOf(S,d.ins.rd).length){stall=isF(d.ins.rd)?`No free FP physical registers: all ${cfg.fprf||32} are in use until an older instruction commits and frees one.`:`No free physical registers: all ${cfg.prf} are in use until an older instruction commits and frees one.`;why=isF(d.ins.rd)?'no free FP registers':'no free registers'}
+    if(stall){d.wait=stall;S.renStall=why;break}
     S.dl.shift();
     d.src=SRC[d.ins.t].map(f=>{const r=d.ins[f];if(!r)return{r,p:0,val:0,tag:null};const p=S.map[r],pr=S.pw[p];return pr&&(pr.st==='IQ'||pr.st==='EX')?{r,p,val:0,tag:pr,from:pr.id}:{r,p,val:S.prf[p],tag:null,from:pr?.id}});
     d.deps=[...new Set(d.src.map(s=>s.from).filter(Boolean))];

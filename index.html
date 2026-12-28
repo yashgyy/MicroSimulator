@@ -297,6 +297,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
       <label>Issue order<select id="ooo"><option value="1" selected>Out of order</option><option value="0">In order</option></select></label>
       <label>Reorder buffer entries<select id="rob"><option>4</option><option>8</option><option selected>16</option><option>32</option></select></label>
       <label>Reservation stations per unit<select id="iq"><option>2</option><option selected>3</option><option>4</option><option>6</option></select></label>
+      <label>Load / store queue entries<select id="lsq"><option value="2">2 each</option><option value="3" selected>3 each</option><option value="4">4 each</option><option value="8">8 each</option></select></label>
       <label>Physical registers<select id="prf"><option>24</option><option selected>32</option><option>48</option></select></label>
       <label>FP physical registers<select id="fprf"><option>24</option><option selected>32</option><option>48</option></select></label>
       <label><span>Check beq / bne in <a class="what" href="decode-branch.html" title="What is this?" aria-label="What is this? Explains this setting">?</a></span><select id="eb"><option value="0" selected>Execute</option><option value="1">Decode, when ready</option></select></label>
@@ -376,7 +377,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <li><i>5</i><div><b>Multiply / divide</b> Multiplies in 3 cycles (a new one can start every cycle) and divides in 8 (one at a time).</div></li>
     <li><i>5</i><div><b>Floating point</b> Two units for decimals: an adder (<code>fadd</code>, <code>fsub</code>, <code>fli</code>, <code>fcvt</code>) and a multiply / divide unit (<code>fmul</code> in 4 cycles, <code>fdiv</code> in 12, one at a time). Shown when a program uses <code>f</code> registers.</div></li>
     <li><i>5</i><div><b>Load / store unit</b> Works out memory addresses, and takes a load’s value straight from an older store to the same address. It can also let a load go ahead of a store whose address isn’t known yet, and replay it if that guess was wrong.</div></li>
-    <li><i></i><div><b>Load queue and store queue</b> <em>used in 3, 5 and 8</em> Every load and store in flight, in program order, from rename until it commits, with its address once it is known. A load finds an older store to the same address here and takes its value; a store’s value only goes to memory when it commits.</div></li>
+    <li><i></i><div><b>Load queue and store queue</b> <em>used in 3, 5 and 8</em> Every load and store in flight, in program order, from rename until it commits, with its address once it is known. Each holds 3 by default; when one is full, rename waits. A load finds an older store to the same address here and takes its value; a store’s value only goes to memory when it commits.</div></li>
     <li><i>6</i><div><b>L1 data cache</b> A small, fast copy of recently used memory: 4 sets of 2 lines, 16 bytes each. A hit takes 2 cycles.</div></li>
     <li><i></i><div><b>Main memory</b> <em>used in 6</em> Holds all the data; reaching it on a cache miss takes many cycles.</div></li>
     <li><i>7</i><div><b>Common data bus</b> Carries each finished result to the registers and to every instruction waiting for it.</div></li>
@@ -648,7 +649,7 @@ done:
     addi x3, x2, 1      # needs x2: waits for the load
     addi x4, x0, 9      # independent: goes ahead
 `},
-{g:'Memory',name:'Cache hits and misses',cyc:5,tip:'The first load misses and asks main memory for the whole 16-byte line 0x100–0x10f. The loads from 0x104 and 0x108 want the same line, so they wait for that same fill instead of asking again. The line arrives in cycle 18. The last load runs after that and hits: it reads 8 straight from the cache. The cache box says what each access did.',src:`# The first load misses in L1 and waits for memory.
+{g:'Memory',name:'Cache hits and misses',cyc:5,tip:'The first load misses and asks main memory for the whole 16-byte line 0x100–0x10f. The loads from 0x104 and 0x108 want the same line, so they wait for that same fill instead of asking again. The line arrives in cycle 18. The last load can\u2019t even be renamed until the first one commits, because the 3 entries of the load queue are full. Then it runs and hits: it reads 8 straight from the cache. The cache box says what each access did.',src:`# The first load misses in L1 and waits for memory.
 # The next two want the same line, so they wait for that
 # same fill. Independent adds keep the core busy.
 .data 0x100 5 6 7 8
@@ -1129,8 +1130,8 @@ function exec(S,d,u,c){
       d.past=S.rob.filter(e=>e.id<d.id&&e.ins.t==='S'&&e.addr==null).map(e=>e.id);
       const st=[...S.rob].reverse().find(e=>e.id<d.id&&e.ins.t==='S'&&e.addr===d.addr&&!e.exc);d.fromSt=st?st.id:0;
       const asT=v=>I.op==='flw'?(+v||0):v|0;
-      if(st){d.val=asT(st.sval);lat=2;S.st.fwd++;d.note=`value forwarded from store #${st.id}`;d.from=`store #${st.id}, forwarded (no cache access)`;S.cacheEv.push({k:'fwd',id:d.id,addr:d.addr,val:d.val,from:st.id});S.memEv.push(`#${d.id} ${I.op} ${hex(d.addr)}: took the value ${fv(d.val)} from store #${st.id}, no cache access needed`)}
-      else{const r=look(S,d.addr,c);d.val=asT(S.mem[d.addr]);lat=1+r.lat;d.note=r.note+(d.past.length?` · went ahead of store #${d.past.join(', #')}`:'');S.act.add('mem');S.touch[d.addr]={k:'r',id:d.id,c,val:d.val};
+      if(st){d.lsrc='st';d.val=asT(st.sval);lat=2;S.st.fwd++;d.note=`value forwarded from store #${st.id}`;d.from=`store #${st.id}, forwarded (no cache access)`;S.cacheEv.push({k:'fwd',id:d.id,addr:d.addr,val:d.val,from:st.id});S.memEv.push(`#${d.id} ${I.op} ${hex(d.addr)}: took the value ${fv(d.val)} from store #${st.id}, no cache access needed`)}
+      else{const r=look(S,d.addr,c);d.lsrc=r.kind;d.val=asT(S.mem[d.addr]);lat=1+r.lat;d.note=r.note+(d.past.length?` · went ahead of store #${d.past.join(', #')}`:'');S.act.add('mem');S.touch[d.addr]={k:'r',id:d.id,c,val:d.val};
         d.from=r.kind==='hit'?`L1 cache, set ${r.set} way ${r.way} (hit)`:`main memory, via the L1 cache (miss; the line arrives in cycle ${r.arrive})`;
         S.cacheEv.push({k:r.kind,id:d.id,addr:d.addr,val:d.val,set:r.set,way:r.way,ln:r.ln,arrive:r.arrive});
         S.memEv.push(`#${d.id} ${I.op} ${hex(d.addr)}: `+(r.kind==='hit'?`${r.note}: read ${fv(d.val)} from the cache (${r.lat} cycles)`:`${r.note}; the value ${fv(d.val)} reaches the load in ${r.lat} cycles`))}}
@@ -1214,10 +1215,13 @@ function step(S){
   const ren=[];let stall='';S.renStall='';
   while(S.dl.length&&ren.length<cfg.w){
     const d=S.dl[0],g=grp(d.ins);
-    if(S.rob.length>=cfg.rob)stall=`The reorder buffer is full (${cfg.rob} entries); it waits for the oldest instruction to commit.`;
-    else if(!d.early&&S.iq.filter(e=>grp(e.ins)===g).length>=cfg.iq)stall=`The ${GN[g]} reservation stations are all taken (${cfg.iq}).`;
-    else if(hasDest(d.ins)&&!freeOf(S,d.ins.rd).length)stall=isF(d.ins.rd)?`No free FP physical registers: all ${cfg.fprf||32} are in use until an older instruction commits and frees one.`:`No free physical registers: all ${cfg.prf} are in use until an older instruction commits and frees one.`;
-    if(stall){d.wait=stall;S.renStall=S.rob.length>=cfg.rob?'reorder buffer full':hasDest(d.ins)&&!freeOf(S,d.ins.rd).length&&!(S.iq.filter(e=>grp(e.ins)===g).length>=cfg.iq)?(isF(d.ins.rd)?'no free FP registers':'no free registers'):GN[g]+' stations full';break}
+    // a load or store also needs a free entry in the load or store queue, which it keeps until it commits
+    const qk=d.ins.t==='L'||d.ins.t==='S'?d.ins.t:null,qn=qk&&S.rob.filter(e=>e.ins.t===qk).length,qmax=cfg.lsq||Infinity;let why='';
+    if(S.rob.length>=cfg.rob){stall=`The reorder buffer is full (${cfg.rob} entries); it waits for the oldest instruction to commit.`;why='reorder buffer full'}
+    else if(!d.early&&S.iq.filter(e=>grp(e.ins)===g).length>=cfg.iq){stall=`The ${GN[g]} reservation stations are all taken (${cfg.iq}).`;why=GN[g]+' stations full'}
+    else if(qk&&qn>=qmax){const nm=qk==='L'?'load':'store';stall=`The ${nm} queue is full (${qmax} entries): every ${nm} keeps its entry until it commits, so this one waits for the oldest ${nm} to commit.`;why=nm+' queue full'}
+    else if(hasDest(d.ins)&&!freeOf(S,d.ins.rd).length){stall=isF(d.ins.rd)?`No free FP physical registers: all ${cfg.fprf||32} are in use until an older instruction commits and frees one.`:`No free physical registers: all ${cfg.prf} are in use until an older instruction commits and frees one.`;why=isF(d.ins.rd)?'no free FP registers':'no free registers'}
+    if(stall){d.wait=stall;S.renStall=why;break}
     S.dl.shift();
     d.src=SRC[d.ins.t].map(f=>{const r=d.ins[f];if(!r)return{r,p:0,val:0,tag:null};const p=S.map[r],pr=S.pw[p];return pr&&(pr.st==='IQ'||pr.st==='EX')?{r,p,val:0,tag:pr,from:pr.id}:{r,p,val:S.prf[p],tag:null,from:pr?.id}});
     d.deps=[...new Set(d.src.map(s=>s.from).filter(Boolean))];
@@ -1264,9 +1268,9 @@ function step(S){
 }
 function runAll(P,cfg){const S=init(P,cfg);while(!S.done&&S.cycle<MAXC)step(S);return S}
 /* ---------- page ---------- */
-let P=null,cfg={w:2,rob:16,iq:3,prf:32,fprf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12,spec:0},S=null,total=0,sel=null,hov=null,hovPc=null,escHold=undefined,timer=null,exIdx=0,capped=false,anim=false,vert=false;
-const CFG=['w','rob','iq','prf','fprf','ooo','eb','btb','ras','miss','spec'];
-const DEF={w:'2',rob:'16',iq:'3',prf:'32',fprf:'32',ooo:'1',eb:'0',btb:'8',ras:'8',bp:'2bit',miss:'12',spec:'0'};
+let P=null,cfg={w:2,rob:16,iq:3,lsq:3,prf:32,fprf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12,spec:0},S=null,total=0,sel=null,hov=null,hovPc=null,escHold=undefined,timer=null,exIdx=0,capped=false,anim=false,vert=false;
+const CFG=['w','rob','iq','lsq','prf','fprf','ooo','eb','btb','ras','miss','spec'];
+const DEF={w:'2',rob:'16',iq:'3',lsq:'3',prf:'32',fprf:'32',ooo:'1',eb:'0',btb:'8',ras:'8',bp:'2bit',miss:'12',spec:'0'};
 
 function readCfg(){for(const k of CFG)cfg[k]=+$(k).value;cfg.bp=$('bp').value}
 function goto(k){S=init(P,cfg);while(S.cycle<k&&!S.done)step(S);render()}
@@ -1410,22 +1414,28 @@ const G4=[{g:'alu',x:90,w:150,rs:'integer',name:'Integer ×2',short:'Integer'},{
 const Gs=()=>P&&P.fp?G4:G3;
 
 /* load queue and store queue: every load or store in flight, oldest first, from rename until it commits */
-const QR=3,QH=22+QR*17+18,hasLS=()=>P.prog.some(I=>I&&(I.t==='L'||I.t==='S'));
+const QRn=()=>Math.min(S.cfg.lsq||3,4),QHn=()=>22+QRn()*17+18,hasLS=()=>P.prog.some(I=>I&&(I.t==='L'||I.t==='S'));
 function lsqBox(x,y,w,kind){
-  const L=S.rob.filter(d=>d.ins.t===kind),st=kind==='S',n=Math.floor((w-16)/7.2);let flag=0;
-  let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${QH}"/>`+T(x+10,y+17,st?'Store queue':'Load queue','ut')+T(x+w-8,y+17,`${L.length} in flight`,'sm','end');
-  for(let i=1;i<QR;i++)o+=`<line class="sep" x1="${x}" y1="${y+22+i*17}" x2="${x+w}" y2="${y+22+i*17}"/>`;
-  o+=`<line class="sep" x1="${x}" y1="${y+22}" x2="${x+w}" y2="${y+22}"/>`;
+  const c=S.cycle,QR=QRn(),QH=QHn(),L=S.rob.filter(d=>d.ins.t===kind),st=kind==='S',n=Math.floor((w-16)/7.2),max=S.cfg.lsq||0;let flag=0;
+  let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${QH}"/>`+T(x+10,y+17,st?'Store queue':'Load queue','ut')+T(x+w-8,y+17,max?`${L.length} of ${max}`:`${L.length} in flight`,'sm'+(max&&L.length>=max?' hot':''),'end');
+  for(let i=0;i<QR;i++)o+=`<line class="sep" x1="${x}" y1="${y+22+i*17}" x2="${x+w}" y2="${y+22+i*17}"/>`;
+  const SRCN={st:'',hit:' ← L1',miss:' ← memory',wait:' ← memory'};
   L.slice(0,QR).forEach((d,i)=>{const I=d.ins,f=I.op[0]==='f';let rt,dim=false;
     if(d.addr==null){const m=/store #(\d+)/.exec(d.wait||'');rt=!st&&m?`waits for #${m[1]}`:'address ?';dim=true}
     else if(d.exc)rt='bad address';
     else if(st)rt=`${hex(d.addr)} = ${fv(d.sval,f)}`;
-    else{rt=`${hex(d.addr)}`+(d.st==='EX'?' …':` = ${fv(d.val,f)}`)+(d.fromSt?` ← #${d.fromSt}`:'');
+    else{rt=`${hex(d.addr)}`+(d.st==='EX'?'':` = ${fv(d.val,f)}`)+(d.fromSt?` ← sw #${d.fromSt}`:SRCN[d.lsrc]||'');
       const ah=(d.past||[]).filter(k=>{const e=S.all[k-1];return e&&e.st!=='X'&&e.addr==null});if(ah.length){rt+=' ⚑';flag=1}}
     o+=chip(d,x+1,y+23+i*17,w-2,15,`#${d.id} ${I.op}`,tr(rt,n-String(d.id).length-6),'q',dim?' dm':'');
   });
-  const more=L.length-QR;
-  o+=T(x+10,y+QH-6,more>0?`+${more} more`:flag?'⚑ went ahead of an unknown store':!L.length?'empty':st?'writes memory when it commits':'can take a value from a store','sm'+(L.length?'':' dim'));
+  // the bottom line says what this queue did this cycle, in words
+  const ev=S.cacheEv.filter(e=>e.id&&S.all[e.id-1]?.ins.t===kind);let say='',hot=1;
+  const e0=ev[0];
+  if(e0){const op=S.all[e0.id-1].ins.op;say=e0.k==='fwd'?`#${e0.id} ${op} gets ${fv(e0.val)} from sw #${e0.from}`:e0.k==='hit'?`#${e0.id} ${op} reads the L1 cache: hit`:e0.k==='miss'?`#${e0.id} ${op}: L1 miss, reads memory`:e0.k==='wait'?`#${e0.id} ${op}: line already coming`:`#${e0.id} ${op} writes ${fv(e0.val)} to memory`}
+  else if(st&&L.some(d=>d.ev[c]==='I'))say=`#${L.find(d=>d.ev[c]==='I').id} sw: address and data now known`;
+  else if(S.renStall===(st?'store':'load')+' queue full')say='full, so rename waits';
+  else{hot=0;const more=L.length-QR;say=more>0?`+${more} more`:flag?'⚑ went ahead of an unknown store':!L.length?'empty':st?'writes memory at commit':'data from a store or the cache'}
+  o+=T(x+10,y+QH-6,tr(say,Math.floor((w-16)/6.3)),'sm'+(hot?' hot':L.length?'':' dim'));
   return o;
 }
 /* branch target buffer: which addresses hold a branch or jump, and where it goes */
@@ -1492,7 +1502,9 @@ function diagramH(){
     const q=f=>g.x+Math.round(g.w*f);
     o+=W(`${q(.2)},${opY} ${q(.2)},${rsTop-2}`,A.has('op:'+g.g))+W(`${q(.45)},${opnY} ${q(.45)},${rsTop-2}`,A.has('opnd:'+g.g))+W(`${q(.72)},${cfY} ${q(.72)},${rsTop-2}`,cdb);
     o+=W(`${m},${rsTop+rsH} ${m},${uTop-2}`,A.has('iss:'+g.g))+W(`${m},${uTop+uH} ${m},${cdbY}`,A.has('cdb:'+g.g),false)}
-  o+=W(`740,${uTop+26} 778,${hasLS()?rsTop+QH+44:rsTop+60}`,A.has('mem')||A.has('store'));
+  {const isd=k=>S.all.some(d=>d.ins.t===k&&d.ev[c]==='I');
+   if(hasLS()){const QH=QHn();o+=W(`740,${uTop+14} 760,${uTop+14} 760,${rsTop+QH/2} 778,${rsTop+QH/2}`,isd('S'))+W(`740,${uTop+36} 768,${uTop+36} 768,${rsTop+QH+22+QH/2} 778,${rsTop+QH+22+QH/2}`,isd('L'))}
+   else o+=W(`740,${uTop+26} 778,${rsTop+60}`,A.has('mem')||A.has('store'))}
   // labels on the wires
   o+=T(116,top+140,S.redir?.replay?'load replay: fetch it again':mis?'wrong guess: redirect fetch':'branch result','sm'+(mis?' hot':''));
   if(exc)o+=T(420,top+fh+31,'exception: flush and redirect fetch','sm hot');
@@ -1527,8 +1539,8 @@ function diagramH(){
   }
   // 6 memory
   o+=ST(780,rsTop-10,6,'Memory');
-  const lsq=hasLS(),cT=lsq?rsTop+2*QH+48:rsTop;
-  if(lsq){const lq=rsTop+QH+22;o+=lsqBox(780,rsTop,200,'S')+lsqBox(780,lq,200,'L')+W(`880,${lq+QH} 880,${cT-2}`,A.has('mem')||A.has('store'))}
+  const lsq=hasLS(),QH=QHn(),cT=lsq?rsTop+2*QH+48:rsTop;
+  if(lsq){const lq=rsTop+QH+22,fw=S.cacheEv.some(e=>e.k==='fwd');o+=lsqBox(780,rsTop,200,'S')+lsqBox(780,lq,200,'L')+W(`830,${rsTop+QH} 830,${lq-2}`,fw)+(fw?T(838,lq-7,'store → load','sm hot'):'')+W(`880,${lq+QH} 880,${cT-2}`,A.has('mem'))+W(`940,${rsTop+QH} 940,${lq-4}`,A.has('store'),false)+W(`940,${lq+QH} 940,${cT-2}`,A.has('store'))}
   const cl=cacheLines(),mT=cT+184,fly=[...S.cache.flat().filter(w=>w.v&&w.fill&&w.f>c).map(w=>w.ln),...S.cacheEv.filter(e=>e.k==='fill').map(e=>e.ln)];
   o+=`<rect class="bx" x="780" y="${cT}" width="200" height="146"/>`+T(790,cT+18,'L1 data cache','ut')+T(970,cT+18,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(790,cT+38,190);
   o+=`<line class="sep" x1="780" y1="${cT+108}" x2="980" y2="${cT+108}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(788,cT+124+i*16,tr(t,27),'cev hot')).join(''):T(788,cT+124,'no access','cev dim'));
@@ -1565,7 +1577,7 @@ function diagramV(){
   // 6 memory hangs off the load / store unit
   o+=W(`${cx(mi)+cw/2},${y} ${cx(mi)+cw/2},${y+18}`,A.has('mem')||A.has('store'));
   const k0=1,mx0=cx(k0),mw=X+Wd-mx0;let my=y+20;
-  if(hasLS()){o+=lsqBox(mx0,my,mw,'S');o+=W(`${mx0+mw/2},${my+QH} ${mx0+mw/2},${my+QH+16}`,A.has('mem')||A.has('store'));my+=QH+18;o+=lsqBox(mx0,my,mw,'L');o+=W(`${mx0+mw/2},${my+QH} ${mx0+mw/2},${my+QH+16}`,A.has('mem')||A.has('store'));my+=QH+18}
+  if(hasLS()){const QH=QHn(),fw=S.cacheEv.some(e=>e.k==='fwd');o+=lsqBox(mx0,my,mw,'S');o+=W(`${mx0+mw*.3},${my+QH} ${mx0+mw*.3},${my+QH+16}`,fw)+(fw?T(mx0+mw*.3+8,my+QH+13,'store → load','sm hot'):'')+W(`${mx0+mw*.75},${my+QH} ${mx0+mw*.75},${my+QH+18}`,A.has('store'),false);my+=QH+18;o+=lsqBox(mx0,my,mw,'L');o+=W(`${mx0+mw/2},${my+QH} ${mx0+mw/2},${my+QH+16}`,A.has('mem')||A.has('store'));my+=QH+18}
   const cl=cacheLines(),mh=130;o+=`<rect class="bx" x="${mx0}" y="${my}" width="${mw}" height="${mh}"/>`+ST(mx0+8,my+17,6,'L1 cache','ut')+T(mx0+mw-8,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(mx0+8,my+36,mw-16);
   o+=`<line class="sep" x1="${mx0}" y1="${my+96}" x2="${mx0+mw}" y2="${my+96}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(mx0+6,my+111+i*14,tr(t,Math.floor((mw-12)/6.9)),'cev hot')).join(''):T(mx0+6,my+111,'no access','cev dim'));
   G.slice(0,k0).forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y} ${cx(i)+cw/2},${my+mh+16}`,A.has('cdb:'+g.g),false));

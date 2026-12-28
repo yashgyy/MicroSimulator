@@ -297,6 +297,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
       <label>Issue order<select id="ooo"><option value="1" selected>Out of order</option><option value="0">In order</option></select></label>
       <label>Reorder buffer entries<select id="rob"><option>4</option><option>8</option><option selected>16</option><option>32</option></select></label>
       <label>Reservation stations per unit<select id="iq"><option>2</option><option selected>3</option><option>4</option><option>6</option></select></label>
+      <label>Load / store queue entries<select id="lsq"><option value="2">2 each</option><option value="3" selected>3 each</option><option value="4">4 each</option><option value="8">8 each</option></select></label>
       <label>Physical registers<select id="prf"><option>24</option><option selected>32</option><option>48</option></select></label>
       <label>FP physical registers<select id="fprf"><option>24</option><option selected>32</option><option>48</option></select></label>
       <label><span>Check beq / bne in <a class="what" href="decode-branch.html" title="What is this?" aria-label="What is this? Explains this setting">?</a></span><select id="eb"><option value="0" selected>Execute</option><option value="1">Decode, when ready</option></select></label>
@@ -376,7 +377,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <li><i>5</i><div><b>Multiply / divide</b> Multiplies in 3 cycles (a new one can start every cycle) and divides in 8 (one at a time).</div></li>
     <li><i>5</i><div><b>Floating point</b> Two units for decimals: an adder (<code>fadd</code>, <code>fsub</code>, <code>fli</code>, <code>fcvt</code>) and a multiply / divide unit (<code>fmul</code> in 4 cycles, <code>fdiv</code> in 12, one at a time). Shown when a program uses <code>f</code> registers.</div></li>
     <li><i>5</i><div><b>Load / store unit</b> Works out memory addresses, and takes a load’s value straight from an older store to the same address. It can also let a load go ahead of a store whose address isn’t known yet, and replay it if that guess was wrong.</div></li>
-    <li><i></i><div><b>Load queue and store queue</b> <em>used in 3, 5 and 8</em> Every load and store in flight, in program order, from rename until it commits, with its address once it is known. A load finds an older store to the same address here and takes its value; a store’s value only goes to memory when it commits.</div></li>
+    <li><i></i><div><b>Load queue and store queue</b> <em>used in 3, 5 and 8</em> Every load and store in flight, in program order, from rename until it commits, with its address once it is known. Each holds 3 by default; when one is full, rename waits. A load finds an older store to the same address here and takes its value; a store’s value only goes to memory when it commits.</div></li>
     <li><i>6</i><div><b>L1 data cache</b> A small, fast copy of recently used memory: 4 sets of 2 lines, 16 bytes each. A hit takes 2 cycles.</div></li>
     <li><i></i><div><b>Main memory</b> <em>used in 6</em> Holds all the data; reaching it on a cache miss takes many cycles.</div></li>
     <li><i>7</i><div><b>Common data bus</b> Carries each finished result to the registers and to every instruction waiting for it.</div></li>

@@ -1,7 +1,7 @@
 /* ---------- page ---------- */
-let P=null,cfg={w:2,rob:16,iq:3,prf:32,fprf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12,spec:0},S=null,total=0,sel=null,hov=null,hovPc=null,escHold=undefined,timer=null,exIdx=0,capped=false,anim=false,vert=false;
-const CFG=['w','rob','iq','prf','fprf','ooo','eb','btb','ras','miss','spec'];
-const DEF={w:'2',rob:'16',iq:'3',prf:'32',fprf:'32',ooo:'1',eb:'0',btb:'8',ras:'8',bp:'2bit',miss:'12',spec:'0'};
+let P=null,cfg={w:2,rob:16,iq:3,lsq:3,prf:32,fprf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12,spec:0},S=null,total=0,sel=null,hov=null,hovPc=null,escHold=undefined,timer=null,exIdx=0,capped=false,anim=false,vert=false;
+const CFG=['w','rob','iq','lsq','prf','fprf','ooo','eb','btb','ras','miss','spec'];
+const DEF={w:'2',rob:'16',iq:'3',lsq:'3',prf:'32',fprf:'32',ooo:'1',eb:'0',btb:'8',ras:'8',bp:'2bit',miss:'12',spec:'0'};
 
 function readCfg(){for(const k of CFG)cfg[k]=+$(k).value;cfg.bp=$('bp').value}
 function goto(k){S=init(P,cfg);while(S.cycle<k&&!S.done)step(S);render()}
@@ -145,22 +145,28 @@ const G4=[{g:'alu',x:90,w:150,rs:'integer',name:'Integer ×2',short:'Integer'},{
 const Gs=()=>P&&P.fp?G4:G3;
 
 /* load queue and store queue: every load or store in flight, oldest first, from rename until it commits */
-const QR=3,QH=22+QR*17+18,hasLS=()=>P.prog.some(I=>I&&(I.t==='L'||I.t==='S'));
+const QRn=()=>Math.min(S.cfg.lsq||3,4),QHn=()=>22+QRn()*17+18,hasLS=()=>P.prog.some(I=>I&&(I.t==='L'||I.t==='S'));
 function lsqBox(x,y,w,kind){
-  const L=S.rob.filter(d=>d.ins.t===kind),st=kind==='S',n=Math.floor((w-16)/7.2);let flag=0;
-  let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${QH}"/>`+T(x+10,y+17,st?'Store queue':'Load queue','ut')+T(x+w-8,y+17,`${L.length} in flight`,'sm','end');
-  for(let i=1;i<QR;i++)o+=`<line class="sep" x1="${x}" y1="${y+22+i*17}" x2="${x+w}" y2="${y+22+i*17}"/>`;
-  o+=`<line class="sep" x1="${x}" y1="${y+22}" x2="${x+w}" y2="${y+22}"/>`;
+  const c=S.cycle,QR=QRn(),QH=QHn(),L=S.rob.filter(d=>d.ins.t===kind),st=kind==='S',n=Math.floor((w-16)/7.2),max=S.cfg.lsq||0;let flag=0;
+  let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${QH}"/>`+T(x+10,y+17,st?'Store queue':'Load queue','ut')+T(x+w-8,y+17,max?`${L.length} of ${max}`:`${L.length} in flight`,'sm'+(max&&L.length>=max?' hot':''),'end');
+  for(let i=0;i<QR;i++)o+=`<line class="sep" x1="${x}" y1="${y+22+i*17}" x2="${x+w}" y2="${y+22+i*17}"/>`;
+  const SRCN={st:'',hit:' ← L1',miss:' ← memory',wait:' ← memory'};
   L.slice(0,QR).forEach((d,i)=>{const I=d.ins,f=I.op[0]==='f';let rt,dim=false;
     if(d.addr==null){const m=/store #(\d+)/.exec(d.wait||'');rt=!st&&m?`waits for #${m[1]}`:'address ?';dim=true}
     else if(d.exc)rt='bad address';
     else if(st)rt=`${hex(d.addr)} = ${fv(d.sval,f)}`;
-    else{rt=`${hex(d.addr)}`+(d.st==='EX'?' …':` = ${fv(d.val,f)}`)+(d.fromSt?` ← #${d.fromSt}`:'');
+    else{rt=`${hex(d.addr)}`+(d.st==='EX'?'':` = ${fv(d.val,f)}`)+(d.fromSt?` ← sw #${d.fromSt}`:SRCN[d.lsrc]||'');
       const ah=(d.past||[]).filter(k=>{const e=S.all[k-1];return e&&e.st!=='X'&&e.addr==null});if(ah.length){rt+=' ⚑';flag=1}}
     o+=chip(d,x+1,y+23+i*17,w-2,15,`#${d.id} ${I.op}`,tr(rt,n-String(d.id).length-6),'q',dim?' dm':'');
   });
-  const more=L.length-QR;
-  o+=T(x+10,y+QH-6,more>0?`+${more} more`:flag?'⚑ went ahead of an unknown store':!L.length?'empty':st?'writes memory when it commits':'can take a value from a store','sm'+(L.length?'':' dim'));
+  // the bottom line says what this queue did this cycle, in words
+  const ev=S.cacheEv.filter(e=>e.id&&S.all[e.id-1]?.ins.t===kind);let say='',hot=1;
+  const e0=ev[0];
+  if(e0){const op=S.all[e0.id-1].ins.op;say=e0.k==='fwd'?`#${e0.id} ${op} gets ${fv(e0.val)} from sw #${e0.from}`:e0.k==='hit'?`#${e0.id} ${op} reads the L1 cache: hit`:e0.k==='miss'?`#${e0.id} ${op}: L1 miss, reads memory`:e0.k==='wait'?`#${e0.id} ${op}: line already coming`:`#${e0.id} ${op} writes ${fv(e0.val)} to memory`}
+  else if(st&&L.some(d=>d.ev[c]==='I'))say=`#${L.find(d=>d.ev[c]==='I').id} sw: address and data now known`;
+  else if(S.renStall===(st?'store':'load')+' queue full')say='full, so rename waits';
+  else{hot=0;const more=L.length-QR;say=more>0?`+${more} more`:flag?'⚑ went ahead of an unknown store':!L.length?'empty':st?'writes memory at commit':'data from a store or the cache'}
+  o+=T(x+10,y+QH-6,tr(say,Math.floor((w-16)/6.3)),'sm'+(hot?' hot':L.length?'':' dim'));
   return o;
 }
 /* branch target buffer: which addresses hold a branch or jump, and where it goes */
@@ -227,7 +233,9 @@ function diagramH(){
     const q=f=>g.x+Math.round(g.w*f);
     o+=W(`${q(.2)},${opY} ${q(.2)},${rsTop-2}`,A.has('op:'+g.g))+W(`${q(.45)},${opnY} ${q(.45)},${rsTop-2}`,A.has('opnd:'+g.g))+W(`${q(.72)},${cfY} ${q(.72)},${rsTop-2}`,cdb);
     o+=W(`${m},${rsTop+rsH} ${m},${uTop-2}`,A.has('iss:'+g.g))+W(`${m},${uTop+uH} ${m},${cdbY}`,A.has('cdb:'+g.g),false)}
-  o+=W(`740,${uTop+26} 778,${hasLS()?rsTop+QH+44:rsTop+60}`,A.has('mem')||A.has('store'));
+  {const isd=k=>S.all.some(d=>d.ins.t===k&&d.ev[c]==='I');
+   if(hasLS()){const QH=QHn();o+=W(`740,${uTop+14} 760,${uTop+14} 760,${rsTop+QH/2} 778,${rsTop+QH/2}`,isd('S'))+W(`740,${uTop+36} 768,${uTop+36} 768,${rsTop+QH+22+QH/2} 778,${rsTop+QH+22+QH/2}`,isd('L'))}
+   else o+=W(`740,${uTop+26} 778,${rsTop+60}`,A.has('mem')||A.has('store'))}
   // labels on the wires
   o+=T(116,top+140,S.redir?.replay?'load replay: fetch it again':mis?'wrong guess: redirect fetch':'branch result','sm'+(mis?' hot':''));
   if(exc)o+=T(420,top+fh+31,'exception: flush and redirect fetch','sm hot');
@@ -262,8 +270,8 @@ function diagramH(){
   }
   // 6 memory
   o+=ST(780,rsTop-10,6,'Memory');
-  const lsq=hasLS(),cT=lsq?rsTop+2*QH+48:rsTop;
-  if(lsq){const lq=rsTop+QH+22;o+=lsqBox(780,rsTop,200,'S')+lsqBox(780,lq,200,'L')+W(`880,${lq+QH} 880,${cT-2}`,A.has('mem')||A.has('store'))}
+  const lsq=hasLS(),QH=QHn(),cT=lsq?rsTop+2*QH+48:rsTop;
+  if(lsq){const lq=rsTop+QH+22,fw=S.cacheEv.some(e=>e.k==='fwd');o+=lsqBox(780,rsTop,200,'S')+lsqBox(780,lq,200,'L')+W(`830,${rsTop+QH} 830,${lq-2}`,fw)+(fw?T(838,lq-7,'store → load','sm hot'):'')+W(`880,${lq+QH} 880,${cT-2}`,A.has('mem'))+W(`940,${rsTop+QH} 940,${lq-4}`,A.has('store'),false)+W(`940,${lq+QH} 940,${cT-2}`,A.has('store'))}
   const cl=cacheLines(),mT=cT+184,fly=[...S.cache.flat().filter(w=>w.v&&w.fill&&w.f>c).map(w=>w.ln),...S.cacheEv.filter(e=>e.k==='fill').map(e=>e.ln)];
   o+=`<rect class="bx" x="780" y="${cT}" width="200" height="146"/>`+T(790,cT+18,'L1 data cache','ut')+T(970,cT+18,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(790,cT+38,190);
   o+=`<line class="sep" x1="780" y1="${cT+108}" x2="980" y2="${cT+108}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(788,cT+124+i*16,tr(t,27),'cev hot')).join(''):T(788,cT+124,'no access','cev dim'));
@@ -300,7 +308,7 @@ function diagramV(){
   // 6 memory hangs off the load / store unit
   o+=W(`${cx(mi)+cw/2},${y} ${cx(mi)+cw/2},${y+18}`,A.has('mem')||A.has('store'));
   const k0=1,mx0=cx(k0),mw=X+Wd-mx0;let my=y+20;
-  if(hasLS()){o+=lsqBox(mx0,my,mw,'S');o+=W(`${mx0+mw/2},${my+QH} ${mx0+mw/2},${my+QH+16}`,A.has('mem')||A.has('store'));my+=QH+18;o+=lsqBox(mx0,my,mw,'L');o+=W(`${mx0+mw/2},${my+QH} ${mx0+mw/2},${my+QH+16}`,A.has('mem')||A.has('store'));my+=QH+18}
+  if(hasLS()){const QH=QHn(),fw=S.cacheEv.some(e=>e.k==='fwd');o+=lsqBox(mx0,my,mw,'S');o+=W(`${mx0+mw*.3},${my+QH} ${mx0+mw*.3},${my+QH+16}`,fw)+(fw?T(mx0+mw*.3+8,my+QH+13,'store → load','sm hot'):'')+W(`${mx0+mw*.75},${my+QH} ${mx0+mw*.75},${my+QH+18}`,A.has('store'),false);my+=QH+18;o+=lsqBox(mx0,my,mw,'L');o+=W(`${mx0+mw/2},${my+QH} ${mx0+mw/2},${my+QH+16}`,A.has('mem')||A.has('store'));my+=QH+18}
   const cl=cacheLines(),mh=130;o+=`<rect class="bx" x="${mx0}" y="${my}" width="${mw}" height="${mh}"/>`+ST(mx0+8,my+17,6,'L1 cache','ut')+T(mx0+mw-8,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(mx0+8,my+36,mw-16);
   o+=`<line class="sep" x1="${mx0}" y1="${my+96}" x2="${mx0+mw}" y2="${my+96}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(mx0+6,my+111+i*14,tr(t,Math.floor((mw-12)/6.9)),'cev hot')).join(''):T(mx0+6,my+111,'no access','cev dim'));
   G.slice(0,k0).forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y} ${cx(i)+cw/2},${my+mh+16}`,A.has('cdb:'+g.g),false));

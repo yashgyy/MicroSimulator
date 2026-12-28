@@ -504,7 +504,7 @@
   ]
  },
  "Cache hits and misses": {
-  "cycles": 25,
+  "cycles": 26,
   "done": true,
   "regs": [
    256,
@@ -1101,7 +1101,7 @@
   ]
  },
  "Dot product from memory": {
-  "cycles": 46,
+  "cycles": 50,
   "done": true,
   "regs": [
    272,

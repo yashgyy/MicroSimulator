@@ -211,7 +211,7 @@ done:
     addi x3, x2, 1      # needs x2: waits for the load
     addi x4, x0, 9      # independent: goes ahead
 `},
-{g:'Memory',name:'Cache hits and misses',cyc:5,tip:'The first load misses and asks main memory for the whole 16-byte line 0x100–0x10f. The loads from 0x104 and 0x108 want the same line, so they wait for that same fill instead of asking again. The line arrives in cycle 18. The last load runs after that and hits: it reads 8 straight from the cache. The cache box says what each access did.',src:`# The first load misses in L1 and waits for memory.
+{g:'Memory',name:'Cache hits and misses',cyc:5,tip:'The first load misses and asks main memory for the whole 16-byte line 0x100–0x10f. The loads from 0x104 and 0x108 want the same line, so they wait for that same fill instead of asking again. The line arrives in cycle 18. The last load can\u2019t even be renamed until the first one commits, because the 3 entries of the load queue are full. Then it runs and hits: it reads 8 straight from the cache. The cache box says what each access did.',src:`# The first load misses in L1 and waits for memory.
 # The next two want the same line, so they wait for that
 # same fill. Independent adds keep the core busy.
 .data 0x100 5 6 7 8
