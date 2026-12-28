@@ -532,7 +532,7 @@ skip:
     addi x2, x2, -1
     bne  x2, x0, loop
 `},
-{g:'Functions',name:'Function call and return',cyc:4,tip:'Each call pushes the address after it onto the Return address stack, and each ret pops it, so fetch goes back to the right place without waiting for x1. The first time round, call and ret are not in the branch target buffer yet, so decode has to catch them. Set the return address stack to Off to compare: the buffer only remembers where the ret went last time, so the second return goes back to the wrong place (22 cycles instead of 15).',src:`# A function called from two places.
+{g:'Functions',name:'Function call and return',cyc:2,tip:'1. call double: x1 gets the address after the call, fetch jumps to double, and that address is pushed onto the Return address stack (↩ in the program). 2. ret: fetch pops the top address and goes back there at once, without waiting for x1. 3. The second call pushes a different address, so its ret goes back to the right place too. Set the return address stack to Off: ret then guesses where it went last time, and the second one goes back to the wrong place (22 cycles instead of 15).',src:`# A function called from two places.
 # call saves the return address in x1 and jumps to the function;
 # ret jumps back to the address in x1.
     li   x5, 3
@@ -912,14 +912,15 @@ function codeBox(x,y,w,h){
   const c=S.cycle,L=[],rows=Math.max(3,Math.floor((h-6)/18)),live={},gone={};
   for(const I of P.prog){for(const l of I.labels)L.push({lab:l});L.push({I})}for(const l of P.endLabels)L.push({lab:l});
   for(const d of S.all){if(/^(F|D|IQ|EX|WB)$/.test(d.st))(live[d.ins.pc]??=[]).push(d);else if(d.st==='X'&&(d.ev[c]==='X'||d.ev[c-1]==='X'))(gone[d.ins.pc]??=[]).push(d)}
+  const retAt=new Set(S.cfg.ras?S.ras:[]),fnL=new Set(P.prog.filter(I=>I&&I.t==='C').flatMap(I=>P.prog[I.target]?.labels||[]));
   const fi=L.findIndex(l=>l.I&&l.I.pc===S.pc),focus=fi<0?L.length-1:fi,old=S.rob[0]?L.findIndex(l=>l.I&&l.I.pc===S.rob[0].ins.pc):-1;
   let s0=Math.max(0,Math.min(L.length-rows,(old>=0&&old<focus?old:focus)-1));if(focus>=s0+rows)s0=focus-rows+1;s0=Math.max(0,s0);
   let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
   L.slice(s0,s0+rows).forEach((l,i)=>{const yy=y+3+i*18;
-    if(l.lab){o+=T(x+24,yy+13,l.lab+':','dim');return}
+    if(l.lab){o+=T(x+24,yy+13,l.lab+':','dim');if(fnL.has(l.lab))o+=T(x+24+(l.lab.length+2)*7.8,yy+13,'(function)','sm');return}
     const I=l.I,lv=live[I.pc]||[],gn=gone[I.pc]||[];
     o+=`<g class="cl${lv.length?' in':''}" data-pc="${I.pc}"${lv.length?` style="--h:${hue(lv[0].id)}"`:''}><rect x="${x+2}" y="${yy}" width="${w-4}" height="17" rx="2"/></g>`;
-    if(I.pc===S.pc&&!S.done)o+=T(x+7,yy+13,'▶','hot');
+    if(I.pc===S.pc&&!S.done)o+=T(x+7,yy+13,'▶','hot');else if(retAt.has(I.pc))o+=`<text x="${x+5}" y="${yy+13}" class="hot"><title>A ret will come back here (it is on the return address stack)</title>↩</text>`;
     const chips=[...lv.map(d=>[d,0]),...gn.map(d=>[d,1])].slice(0,3);
     let cx=x+w-5,cw0=chips.reduce((a,[d,g])=>a+(String(d.id).length+(g?2:1))*7.2+11,0);
     o+=T(x+20,yy+13,hex(I.pc*4),'rk')+T(x+64,yy+13,tr(I.text,Math.floor((w-70-cw0)/7.3)));
@@ -986,7 +987,7 @@ function memRows(x,y,w){
 }
 // one line per cache event this cycle, in plain words
 function cacheLines(){
-  return S.cacheEv.map(e=>e.k==='hit'?`#${e.id} lw ${hex(e.addr)}: hit, read ${e.val}`:e.k==='miss'?`#${e.id} lw ${hex(e.addr)}: miss, line from memory (c${e.arrive})`:e.k==='wait'?`#${e.id} lw ${hex(e.addr)}: line on its way (c${e.arrive})`:e.k==='fill'?`line ${hex(e.ln<<4)} arrived from memory`:e.k==='store'?`#${e.id} sw ${hex(e.addr)} = ${e.val} written`:`#${e.id} lw ${hex(e.addr)} = ${e.val} forwarded from #${e.from}`);
+  return S.cacheEv.map(e=>e.k==='hit'?`#${e.id} ${hex(e.addr)}: hit = ${e.val}`:e.k==='miss'?`#${e.id} ${hex(e.addr)}: miss, due c${e.arrive}`:e.k==='wait'?`#${e.id} ${hex(e.addr)}: waits, c${e.arrive}`:e.k==='fill'?`line ${hex(e.ln<<4)} arrived`:e.k==='store'?`#${e.id} sw ${hex(e.addr)} = ${e.val}`:`#${e.id} ${hex(e.addr)} = ${e.val} from #${e.from}`);
 }
 const robFmt=(cols,c)=>d=>{const w=isWait(d,c),m=MARK[d.st]||(w?'…':'○');return[cols===1?`#${d.id} ${d.ins.text}`:cols===2?`#${d.id} ${d.ins.op}`:`#${d.id}`,cols===1?(d.st==='WB'?(d.exc?'error':'done'):d.st==='EX'?'run':w?'wait':'ready'):(d.exc&&d.st==='WB'?'⚠':m),w]};
 const G=[{g:'alu',x:90,w:200,rs:'integer',name:'Integer units ×2',short:'Integer'},{g:'mul',x:330,w:180,rs:'mul / div',name:'Multiply / divide',short:'Mul / div'},{g:'mem',x:550,w:190,rs:'load / store',name:'Load / store unit',short:'Ld / st'}];
@@ -1005,16 +1006,18 @@ function btbBox(x,y,w){
     o+=e?T(x+8,yy+12,`${hex(e.pc*4)} ${e.op}`)+T(x+w-8,yy+12,e.target==null?'?':hex(e.target*4),'r','end'):T(x+8,yy+12,'—','dim')}
   return {o,h};
 }
-/* return address stack: top entry first */
+/* return address stack: top entry first, each showing the instruction a ret will go back to */
 function rasBox(x,y,w){
-  const n=S.cfg.ras;
+  const n=S.cfg.ras,rh=17;
   if(!n){const h=48;return {o:`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+T(x+10,y+20,'Off: ret guesses where')+T(x+10,y+38,'it went last time'),h}}
-  const per=Math.min(4,n),rows=Math.ceil(n/per),cw=(w-12)/per,h=40+rows*20,ev=S.rasEv.at(-1);
-  let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+T(x+8,y+15,'top first','sm')+T(x+w-8,y+15,`${S.ras.length} of ${n}`,'sm','end');
-  o+=T(x+8,y+h-8,ev?(ev.k==='push'?`push ${hex(ev.v*4)}${ev.lost!=null?', oldest lost':''}`:ev.k==='pop'?`pop ${hex(ev.v*4)}`:'empty: no guess'):'',ev?'sm hot':'sm');
-  const st=[...S.ras].reverse();
-  for(let i=0;i<n;i++){const cx=x+6+(i%per)*cw,cy=y+20+Math.floor(i/per)*20,v=st[i];
-    o+=`<rect class="rc${v==null?'':' pa'}${i===0&&ev?.k==='push'?' rnew':''}" x="${cx+1}" y="${cy}" width="${cw-2}" height="17"/>`+T(cx+cw/2,cy+12.5,v==null?'—':hex(v*4),v==null?'dim':'','middle')}
+  const st=[...S.ras].reverse(),rows=Math.max(1,st.length),h=22+rows*rh+22,ev=S.rasEv.at(-1),nc=Math.floor((w-16)/7.2);
+  let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+T(x+8,y+15,'ret goes back to','sm')+T(x+w-8,y+15,`${st.length} of ${n}`,'sm','end');
+  if(!st.length)o+=T(x+8,y+34,'empty','dim');
+  st.forEach((p,i)=>{const yy=y+20+i*rh,I=S.P.prog[p];
+    if(i===0)o+=`<rect class="hl${ev?.k==='push'?' nwb':''}" x="${x+2}" y="${yy}" width="${w-4}" height="${rh-1}"/>`;
+    o+=T(x+8,yy+12.5,tr(`↩ ${hex(p*4)} ${I?I.text:'(end)'}`,nc))});
+  const say=!ev?'':ev.k==='push'?`#${ev.id} call pushed ${hex(ev.v*4)}${ev.lost!=null?'; oldest lost':''}`:ev.k==='pop'?`#${ev.id} ret popped ${hex(ev.v*4)}`:`#${ev.id} ret: stack empty`;
+  o+=T(x+8,y+h-8,tr(say,nc+2),'sm hot');
   return {o,h};
 }
 /* slots of the fetch group that were read but dropped because they sit behind a taken jump or branch */
@@ -1081,7 +1084,7 @@ function diagramH(){
   o+=ST(780,rsTop-10,6,'Memory');
   const cl=cacheLines(),mT=rsTop+184,fly=[...S.cache.flat().filter(w=>w.v&&w.fill&&w.f>c).map(w=>w.ln),...S.cacheEv.filter(e=>e.k==='fill').map(e=>e.ln)];
   o+=`<rect class="bx" x="780" y="${rsTop}" width="200" height="146"/>`+T(790,rsTop+18,'L1 data cache','ut')+T(970,rsTop+18,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(790,rsTop+38,190);
-  o+=`<line class="sep" x1="780" y1="${rsTop+108}" x2="980" y2="${rsTop+108}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(788,rsTop+124+i*16,tr(t,32),'cev hot')).join(''):T(788,rsTop+124,'no access this cycle','cev dim'));
+  o+=`<line class="sep" x1="780" y1="${rsTop+108}" x2="980" y2="${rsTop+108}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(788,rsTop+124+i*16,tr(t,27),'cev hot')).join(''):T(788,rsTop+124,'no access','cev dim'));
   // lines travel up from main memory into the cache; committed stores go down into memory
   o+=W(`880,${mT} 880,${rsTop+148}`,fly.length>0)+T(874,rsTop+170,S.cacheEv.some(e=>e.k==='fill')?'line arrives':fly.length?'line on its way':'','sm hot','end')+W(`940,${rsTop+148} 940,${mT}`,A.has('store'))+T(946,rsTop+170,A.has('store')?'store':'','sm hot');
   const mk=Object.keys(S.mem).map(Number).sort((a,b)=>a-b),mr=Math.max(2,Math.min(4,Math.ceil(mk.length/2)));
@@ -1112,7 +1115,7 @@ function diagramV(){
   // 6 memory hangs off the load / store unit
   o+=W(`${cx(2)+cw/2},${y} ${cx(2)+cw/2},${y+18}`,A.has('mem')||A.has('store'));
   const my=y+20,cl=cacheLines(),mh=130;o+=`<rect class="bx" x="${cx(1)}" y="${my}" width="${cw*2+8}" height="${mh}"/>`+ST(cx(1)+8,my+17,6,'L1 cache','ut')+T(cx(1)+cw*2,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(cx(1)+8,my+36,cw*2-8);
-  o+=`<line class="sep" x1="${cx(1)}" y1="${my+96}" x2="${cx(1)+cw*2+8}" y2="${my+96}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(cx(1)+6,my+111+i*14,tr(t,30),'cev hot')).join(''):T(cx(1)+6,my+111,'no access this cycle','cev dim'));
+  o+=`<line class="sep" x1="${cx(1)}" y1="${my+96}" x2="${cx(1)+cw*2+8}" y2="${my+96}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(cx(1)+6,my+111+i*14,tr(t,Math.floor((cw*2-4)/6.9)),'cev hot')).join(''):T(cx(1)+6,my+111,'no access','cev dim'));
   G.slice(0,1).forEach((g,i)=>o+=W(`${cx(0)+cw/2},${y} ${cx(0)+cw/2},${my+mh+16}`,A.has('cdb:'+g.g),false));
   y=my+mh+16;o+=W(`${X},${y} ${X+Wd},${y}`,A.has('cdb'),false)+W(`${cx(1)+cw/2},${my+mh} ${cx(1)+cw/2},${y}`,A.has('cdb:mul')||A.has('cdb:mem'),false);
   y+=20;o+=ST(X,y,7,'Write back · common data bus');y+=4;down(A.has('cdb'),180,16);
@@ -1198,6 +1201,7 @@ function render(){
     if(sd.src)sd.src.forEach(s=>rows.push([`Input x${s.r}`,s.r?`p${s.p}${s.tag&&sd.st==='IQ'?`, from #${s.tag.id}${s.tag.readyAt!=null?`, ready in cycle ${s.tag.readyAt}`:''}`:` = ${val(s)}`}`:'0']));
     if(sd.pd!=null)rows.push(['Result',`x${I.rd} into p${sd.pd}; frees p${sd.old} when it commits`]);
     if(I.t==='B')rows.push(['Prediction',`${sd.predT?'taken':'not taken'}${sd.taken!=null?`, actually ${sd.taken?'taken':'not taken'}`:''}`]);
+    if(I.t==='C')rows.push(['Return address',`${hex((I.pc+1)*4)}, written to x1${S.cfg.ras?' and pushed onto the return address stack':''}`]);
     if(I.t==='RT')rows.push(['Guessed target',sd.rasSrc==='ras'?`${hex(sd.predNext*4)}, from the return address stack`:sd.rasSrc==='btb'?`${hex(sd.predNext*4)}, where it went last time`:'none']),sd.next!=null&&rows.push(['Actual target',hex(sd.next*4)]);
     if(sd.addr!=null)rows.push(['Memory address',hex(sd.addr)]);
     if(sd.from)rows.push(['Data came from',sd.from]);

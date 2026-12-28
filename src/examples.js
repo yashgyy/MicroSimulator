@@ -233,7 +233,7 @@ skip:
     addi x2, x2, -1
     bne  x2, x0, loop
 `},
-{g:'Functions',name:'Function call and return',cyc:4,tip:'Each call pushes the address after it onto the Return address stack, and each ret pops it, so fetch goes back to the right place without waiting for x1. The first time round, call and ret are not in the branch target buffer yet, so decode has to catch them. Set the return address stack to Off to compare: the buffer only remembers where the ret went last time, so the second return goes back to the wrong place (22 cycles instead of 15).',src:`# A function called from two places.
+{g:'Functions',name:'Function call and return',cyc:2,tip:'1. call double: x1 gets the address after the call, fetch jumps to double, and that address is pushed onto the Return address stack (↩ in the program). 2. ret: fetch pops the top address and goes back there at once, without waiting for x1. 3. The second call pushes a different address, so its ret goes back to the right place too. Set the return address stack to Off: ret then guesses where it went last time, and the second one goes back to the wrong place (22 cycles instead of 15).',src:`# A function called from two places.
 # call saves the return address in x1 and jumps to the function;
 # ret jumps back to the address in x1.
     li   x5, 3
