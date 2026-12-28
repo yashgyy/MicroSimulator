@@ -1,4 +1,88 @@
 {
+ "Add two numbers": {
+  "cycles": 8,
+  "done": true,
+  "regs": [
+   2,
+   3,
+   5,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Multiply": {
+  "cycles": 11,
+  "done": true,
+  "regs": [
+   6,
+   7,
+   42,
+   43,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Swap two registers": {
+  "cycles": 9,
+  "done": true,
+  "regs": [
+   2,
+   1,
+   1,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Count down in a loop": {
+  "cycles": 21,
+  "done": true,
+  "regs": [
+   0,
+   99,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
  "Independent instructions": {
   "cycles": 9,
   "done": true,
@@ -266,6 +350,111 @@
    7,
    18,
    8,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Read the same word twice": {
+  "cycles": 23,
+  "done": true,
+  "regs": [
+   256,
+   256,
+   256,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Follow a chain of pointers": {
+  "cycles": 45,
+  "done": true,
+  "regs": [
+   280,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Two lines in different sets": {
+  "cycles": 39,
+  "done": true,
+  "regs": [
+   256,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Three lines fight over one set": {
+  "cycles": 59,
+  "done": true,
+  "regs": [
+   320,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Add up an array twice": {
+  "cycles": 57,
+  "done": true,
+  "regs": [
+   272,
+   0,
+   20,
+   0,
+   4,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
    0,
    0,
    0,

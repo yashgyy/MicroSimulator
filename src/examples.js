@@ -1,4 +1,25 @@
 const EXAMPLES=[
+{g:'Basics',name:'Add two numbers',cyc:1,tip:'Two values, one add.',src:`    li   x1, 2          # x1 = 2
+    li   x2, 3          # x2 = 3
+    add  x3, x1, x2     # x3 = 2 + 3
+`},
+{g:'Basics',name:'Multiply',cyc:1,tip:'A multiply takes 3 cycles, and the add after it waits for it.',src:`    li   x1, 6          # x1 = 6
+    li   x2, 7          # x2 = 7
+    mul  x3, x1, x2     # x3 = 6 * 7, takes 3 cycles
+    addi x4, x3, 1      # waits for the multiply: x4 = 43
+`},
+{g:'Basics',name:'Swap two registers',cyc:1,tip:'Three copies swap x1 and x2.',src:`    li   x1, 1          # x1 = 1
+    li   x2, 2          # x2 = 2
+    add  x3, x1, x0     # keep a copy of x1
+    add  x1, x2, x0     # x1 = 2
+    add  x2, x3, x0     # x2 = 1
+`},
+{g:'Basics',name:'Count down in a loop',cyc:1,tip:'A small loop: the branch goes back until x1 is 0.',src:`    li   x1, 3          # count down from 3
+loop:
+    addi x1, x1, -1     # one less
+    bne  x1, x0, loop   # go round again until x1 = 0
+    li   x2, 99         # done: x2 = 99
+`},
 {g:'Basics',name:'Independent instructions',cyc:4,tip:'Nothing depends on anything else, so the 2-wide core moves them through in pairs. Try width 1 or 4 in the settings.',src:`# Six instructions that don't depend on each other.
 # The core is 2-wide: two per stage, every cycle.
     li   x1, 1
@@ -134,6 +155,61 @@ done:
     add  x10, x4, x9
     sub  x12, x9, x9    # x12 = 0, but only once x9 has arrived
     lw   x11, 0x10c(x12) # the line is in the cache now: a hit
+`},
+{g:'Memory',name:'Read the same word twice',cyc:5,tip:'The first load misses; the second finds the word in the cache.',src:`# The word at 0x100 holds its own address, 0x100,
+# so the second load reads the same place again.
+.data 0x100 0x100
+    li   x1, 0x100
+    lw   x2, 0(x1)      # miss: the line comes from memory
+    lw   x3, 0(x2)      # same address again: hit
+`},
+{g:'Memory',name:'Follow a chain of pointers',cyc:5,tip:'One miss brings in 4 words, so the next 3 loads hit.',src:`# Each word holds the address of the next one, so
+# every load has to wait for the one before it.
+.data 0x100 0x104 0x108 0x10c 0x110 0x114 0x118
+    li   x1, 0x100
+    lw   x1, 0(x1)      # miss: brings in 0x100-0x10f
+    lw   x1, 0(x1)      # hit: same line
+    lw   x1, 0(x1)      # hit
+    lw   x1, 0(x1)      # hit
+    lw   x1, 0(x1)      # miss: next line, 0x110-0x11f
+    lw   x1, 0(x1)      # hit
+`},
+{g:'Memory',name:'Two lines in different sets',cyc:5,tip:'Each line has its own set, so both stay in the cache.',src:`# 0x100 and 0x110 go in different sets, so both stay.
+.data 0x100 0x110
+.data 0x110 0x100
+    li   x1, 0x100
+    lw   x1, 0(x1)      # miss: 0x100 into set 0
+    lw   x1, 0(x1)      # miss: 0x110 into set 1
+    lw   x1, 0(x1)      # 0x100 again: hit
+    lw   x1, 0(x1)      # 0x110 again: hit
+`},
+{g:'Memory',name:'Three lines fight over one set',cyc:31,tip:'Set 0 holds only 2 lines, so the third pushes out the first.',src:`# 0x100, 0x140 and 0x180 all go in cache set 0,
+# which only holds 2 lines.
+.data 0x100 0x140
+.data 0x140 0x180
+.data 0x180 0x100
+    li   x1, 0x100
+    lw   x1, 0(x1)      # miss: 0x100 into set 0
+    lw   x1, 0(x1)      # miss: 0x140 into set 0
+    lw   x1, 0(x1)      # miss: 0x180 pushes out 0x100
+    lw   x1, 0(x1)      # 0x100 again: miss, it was pushed out
+`},
+{g:'Memory',name:'Add up an array twice',cyc:6,tip:'The first pass misses; the second finds the numbers in the cache.',src:`# Add up the same 4 numbers twice. The first pass
+# misses; the second finds them all in the cache.
+.data 0x100 1 2 3 4
+    li   x3, 0          # sum
+    li   x4, 2          # two passes
+pass:
+    li   x1, 0x100
+    li   x2, 4          # 4 numbers
+loop:
+    lw   x5, 0(x1)
+    add  x3, x3, x5     # sum = sum + number
+    addi x1, x1, 4
+    addi x2, x2, -1
+    bne  x2, x0, loop
+    addi x4, x4, -1
+    bne  x4, x0, pass   # x3 = 20 at the end
 `},
 {g:'Memory',name:'Store, then load (forwarding)',cyc:7,tip:'The load from 0x400 takes its value straight from the store ahead of it, before the store reaches memory.',src:`# A load right after a store to the same address gets
 # its value straight from the store.
