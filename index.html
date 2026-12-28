@@ -376,6 +376,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <li><i>5</i><div><b>Multiply / divide</b> Multiplies in 3 cycles (a new one can start every cycle) and divides in 8 (one at a time).</div></li>
     <li><i>5</i><div><b>Floating point</b> Two units for decimals: an adder (<code>fadd</code>, <code>fsub</code>, <code>fli</code>, <code>fcvt</code>) and a multiply / divide unit (<code>fmul</code> in 4 cycles, <code>fdiv</code> in 12, one at a time). Shown when a program uses <code>f</code> registers.</div></li>
     <li><i>5</i><div><b>Load / store unit</b> Works out memory addresses, and takes a load’s value straight from an older store to the same address. It can also let a load go ahead of a store whose address isn’t known yet, and replay it if that guess was wrong.</div></li>
+    <li><i></i><div><b>Load queue and store queue</b> <em>used in 3, 5 and 8</em> Every load and store in flight, in program order, from rename until it commits, with its address once it is known. A load finds an older store to the same address here and takes its value; a store’s value only goes to memory when it commits.</div></li>
     <li><i>6</i><div><b>L1 data cache</b> A small, fast copy of recently used memory: 4 sets of 2 lines, 16 bytes each. A hit takes 2 cycles.</div></li>
     <li><i></i><div><b>Main memory</b> <em>used in 6</em> Holds all the data; reaching it on a cache miss takes many cycles.</div></li>
     <li><i>7</i><div><b>Common data bus</b> Carries each finished result to the registers and to every instruction waiting for it.</div></li>
@@ -1408,6 +1409,25 @@ const G3=[{g:'alu',x:90,w:200,rs:'integer',name:'Integer units ×2',short:'Integ
 const G4=[{g:'alu',x:90,w:150,rs:'integer',name:'Integer ×2',short:'Integer'},{g:'mul',x:258,w:136,rs:'mul / div',name:'Mul / div',short:'Mul/div'},{g:'fp',x:412,w:156,rs:'floating point',name:'Floating point',short:'FP'},{g:'mem',x:586,w:154,rs:'load / store',name:'Load / store',short:'Ld / st'}];
 const Gs=()=>P&&P.fp?G4:G3;
 
+/* load queue and store queue: every load or store in flight, oldest first, from rename until it commits */
+const QR=3,QH=22+QR*17+18,hasLS=()=>P.prog.some(I=>I&&(I.t==='L'||I.t==='S'));
+function lsqBox(x,y,w,kind){
+  const L=S.rob.filter(d=>d.ins.t===kind),st=kind==='S',n=Math.floor((w-16)/7.2);let flag=0;
+  let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${QH}"/>`+T(x+10,y+17,st?'Store queue':'Load queue','ut')+T(x+w-8,y+17,`${L.length} in flight`,'sm','end');
+  for(let i=1;i<QR;i++)o+=`<line class="sep" x1="${x}" y1="${y+22+i*17}" x2="${x+w}" y2="${y+22+i*17}"/>`;
+  o+=`<line class="sep" x1="${x}" y1="${y+22}" x2="${x+w}" y2="${y+22}"/>`;
+  L.slice(0,QR).forEach((d,i)=>{const I=d.ins,f=I.op[0]==='f';let rt,dim=false;
+    if(d.addr==null){const m=/store #(\d+)/.exec(d.wait||'');rt=!st&&m?`waits for #${m[1]}`:'address ?';dim=true}
+    else if(d.exc)rt='bad address';
+    else if(st)rt=`${hex(d.addr)} = ${fv(d.sval,f)}`;
+    else{rt=`${hex(d.addr)}`+(d.st==='EX'?' …':` = ${fv(d.val,f)}`)+(d.fromSt?` ← #${d.fromSt}`:'');
+      const ah=(d.past||[]).filter(k=>{const e=S.all[k-1];return e&&e.st!=='X'&&e.addr==null});if(ah.length){rt+=' ⚑';flag=1}}
+    o+=chip(d,x+1,y+23+i*17,w-2,15,`#${d.id} ${I.op}`,tr(rt,n-String(d.id).length-6),'q',dim?' dm':'');
+  });
+  const more=L.length-QR;
+  o+=T(x+10,y+QH-6,more>0?`+${more} more`:flag?'⚑ went ahead of an unknown store':!L.length?'empty':st?'writes memory when it commits':'can take a value from a store','sm'+(L.length?'':' dim'));
+  return o;
+}
 /* branch target buffer: which addresses hold a branch or jump, and where it goes */
 function btbBox(x,y,w){
   const n=S.cfg.btb,rh=16;let o='';
@@ -1472,7 +1492,7 @@ function diagramH(){
     const q=f=>g.x+Math.round(g.w*f);
     o+=W(`${q(.2)},${opY} ${q(.2)},${rsTop-2}`,A.has('op:'+g.g))+W(`${q(.45)},${opnY} ${q(.45)},${rsTop-2}`,A.has('opnd:'+g.g))+W(`${q(.72)},${cfY} ${q(.72)},${rsTop-2}`,cdb);
     o+=W(`${m},${rsTop+rsH} ${m},${uTop-2}`,A.has('iss:'+g.g))+W(`${m},${uTop+uH} ${m},${cdbY}`,A.has('cdb:'+g.g),false)}
-  o+=W(`740,${uTop+26} 778,${rsTop+60}`,A.has('mem')||A.has('store'));
+  o+=W(`740,${uTop+26} 778,${hasLS()?rsTop+QH+44:rsTop+60}`,A.has('mem')||A.has('store'));
   // labels on the wires
   o+=T(116,top+140,S.redir?.replay?'load replay: fetch it again':mis?'wrong guess: redirect fetch':'branch result','sm'+(mis?' hot':''));
   if(exc)o+=T(420,top+fh+31,'exception: flush and redirect fetch','sm hot');
@@ -1507,11 +1527,13 @@ function diagramH(){
   }
   // 6 memory
   o+=ST(780,rsTop-10,6,'Memory');
-  const cl=cacheLines(),mT=rsTop+184,fly=[...S.cache.flat().filter(w=>w.v&&w.fill&&w.f>c).map(w=>w.ln),...S.cacheEv.filter(e=>e.k==='fill').map(e=>e.ln)];
-  o+=`<rect class="bx" x="780" y="${rsTop}" width="200" height="146"/>`+T(790,rsTop+18,'L1 data cache','ut')+T(970,rsTop+18,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(790,rsTop+38,190);
-  o+=`<line class="sep" x1="780" y1="${rsTop+108}" x2="980" y2="${rsTop+108}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(788,rsTop+124+i*16,tr(t,27),'cev hot')).join(''):T(788,rsTop+124,'no access','cev dim'));
+  const lsq=hasLS(),cT=lsq?rsTop+2*QH+48:rsTop;
+  if(lsq){const lq=rsTop+QH+22;o+=lsqBox(780,rsTop,200,'S')+lsqBox(780,lq,200,'L')+W(`880,${lq+QH} 880,${cT-2}`,A.has('mem')||A.has('store'))}
+  const cl=cacheLines(),mT=cT+184,fly=[...S.cache.flat().filter(w=>w.v&&w.fill&&w.f>c).map(w=>w.ln),...S.cacheEv.filter(e=>e.k==='fill').map(e=>e.ln)];
+  o+=`<rect class="bx" x="780" y="${cT}" width="200" height="146"/>`+T(790,cT+18,'L1 data cache','ut')+T(970,cT+18,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(790,cT+38,190);
+  o+=`<line class="sep" x1="780" y1="${cT+108}" x2="980" y2="${cT+108}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(788,cT+124+i*16,tr(t,27),'cev hot')).join(''):T(788,cT+124,'no access','cev dim'));
   // lines travel up from main memory into the cache; committed stores go down into memory
-  o+=W(`880,${mT} 880,${rsTop+148}`,fly.length>0)+T(874,rsTop+170,S.cacheEv.some(e=>e.k==='fill')?'line arrives':fly.length?'line on its way':'','sm hot','end')+W(`940,${rsTop+148} 940,${mT}`,A.has('store'))+T(946,rsTop+170,A.has('store')?'store':'','sm hot');
+  o+=W(`880,${mT} 880,${cT+148}`,fly.length>0)+T(874,cT+170,S.cacheEv.some(e=>e.k==='fill')?'line arrives':fly.length?'line on its way':'','sm hot','end')+W(`940,${cT+148} 940,${mT}`,A.has('store'))+T(946,cT+170,A.has('store')?'store':'','sm hot');
   const mk=Object.keys(S.mem).map(Number).sort((a,b)=>a-b),mr=Math.max(2,Math.min(4,Math.ceil(mk.length/2)));
   o+=`<rect class="bx" x="780" y="${mT}" width="200" height="${mr*19+30}"/>`+T(790,mT+18,'Main memory','ut')+T(970,mT+18,mk.length>8?`${mk.length} words`:'','sm','end');
   mk.slice(0,8).forEach((a,i)=>{const x=790+(i%2)*96,y=mT+38+Math.floor(i/2)*19;const tc=S.touch[a];if(tc&&tc.c===c&&tc.k==='w')o+=`<rect class="hl" x="${x-5}" y="${y-13}" width="94" height="17"/>`;else if(fly.includes(a>>4))o+=`<rect class="hl nwb" x="${x-5}" y="${y-13}" width="94" height="17"/>`;o+=T(x,y,hex(a),'rk')+T(x+86,y,String(S.mem[a]),'','end')});
@@ -1542,7 +1564,9 @@ function diagramV(){
   G.forEach((g,i)=>o+=unitBox(g,cx(i),y,cw,50,c,true));y+=50;
   // 6 memory hangs off the load / store unit
   o+=W(`${cx(mi)+cw/2},${y} ${cx(mi)+cw/2},${y+18}`,A.has('mem')||A.has('store'));
-  const my=y+20,cl=cacheLines(),mh=130,k0=1,mx0=cx(k0),mw=X+Wd-mx0;o+=`<rect class="bx" x="${mx0}" y="${my}" width="${mw}" height="${mh}"/>`+ST(mx0+8,my+17,6,'L1 cache','ut')+T(mx0+mw-8,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(mx0+8,my+36,mw-16);
+  const k0=1,mx0=cx(k0),mw=X+Wd-mx0;let my=y+20;
+  if(hasLS()){o+=lsqBox(mx0,my,mw,'S');o+=W(`${mx0+mw/2},${my+QH} ${mx0+mw/2},${my+QH+16}`,A.has('mem')||A.has('store'));my+=QH+18;o+=lsqBox(mx0,my,mw,'L');o+=W(`${mx0+mw/2},${my+QH} ${mx0+mw/2},${my+QH+16}`,A.has('mem')||A.has('store'));my+=QH+18}
+  const cl=cacheLines(),mh=130;o+=`<rect class="bx" x="${mx0}" y="${my}" width="${mw}" height="${mh}"/>`+ST(mx0+8,my+17,6,'L1 cache','ut')+T(mx0+mw-8,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(mx0+8,my+36,mw-16);
   o+=`<line class="sep" x1="${mx0}" y1="${my+96}" x2="${mx0+mw}" y2="${my+96}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(mx0+6,my+111+i*14,tr(t,Math.floor((mw-12)/6.9)),'cev hot')).join(''):T(mx0+6,my+111,'no access','cev dim'));
   G.slice(0,k0).forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y} ${cx(i)+cw/2},${my+mh+16}`,A.has('cdb:'+g.g),false));
   y=my+mh+16;o+=W(`${X},${y} ${X+Wd},${y}`,A.has('cdb'),false)+W(`${mx0+mw/2},${my+mh} ${mx0+mw/2},${y}`,G.slice(k0).some(g=>A.has('cdb:'+g.g)),false);
