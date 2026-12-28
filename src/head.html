@@ -160,6 +160,14 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .flown{margin-top:12px;color:var(--mut);max-width:none}
 @media(max-width:620px){.flow li:not(:last-child)::after{content:none}}
 .ref{font-size:15px;font-weight:600;margin-left:12px;color:var(--acc);white-space:nowrap}
+#dia text.gd{fill:var(--acc);font-weight:700}
+#dia text.gd .num{animation:gdp 1.2s ease-in-out infinite}
+@keyframes gdp{50%{opacity:.35}}
+.stg li.gd{background:var(--soft);box-shadow:inset 3px 0 0 var(--acc);color:var(--ink)}
+.pbh.gdx{font-size:16px;color:var(--ink);min-height:3.1em;background:var(--soft);border-left:3px solid var(--acc);padding:6px 10px;border-radius:4px;margin-top:6px}
+.pbh.gdx b{color:var(--acc)}
+@media(max-width:600px){.pbh.gdx{display:block;font-size:14px}}
+@media(prefers-reduced-motion:reduce){#dia text.gd .num{animation:none}}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
 .legend i{display:inline-block;vertical-align:middle;margin-right:6px}
 .under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
@@ -267,11 +275,11 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
       <span class="cyc">cycle <b id="cyc">0</b> of <span id="tot">0</span></span>
       <span class="grow"></span>
       <button class="b" id="play" title="Step automatically (space bar)">▶ Play</button>
-      <span class="spd" role="group" aria-label="Auto-play speed"><span class="spl">Auto-play speed</span><button class="sb" data-s="1" aria-pressed="false">Slow</button><button class="sb" data-s="2" aria-pressed="true">Normal</button><button class="sb" data-s="5" aria-pressed="false">Fast</button></span>
+      <span class="spd" role="group" aria-label="Auto-play speed"><span class="spl">Auto-play speed</span><button class="sb" data-s="slow" aria-pressed="false" title="Explains each stage of a cycle in turn">Slow</button><button class="sb" data-s="normal" aria-pressed="true" title="1 cycle a second">Normal</button><button class="sb" data-s="fast" aria-pressed="false" title="2 cycles a second">Fast</button></span>
       <button class="b" id="end" title="Jump to the last cycle">Run to end ⏭</button>
     </div>
     <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Drag to jump to any cycle">
-    <p class="pbh" id="pbh">Step moves one clock cycle. Play keeps stepping on its own at the chosen speed: slow is 1 cycle a second, normal 2, fast 5. Drag the slider to jump to any cycle.</p>
+    <p class="pbh" id="pbh">Step moves one clock cycle. Play steps on its own: fast is 2 cycles a second, normal 1, and slow walks through each stage of a cycle with a short explanation. Drag the slider to jump to any cycle.</p>
   </div>
   <p class="trace" id="trace"></p>
   <div class="legend"><span><i style="width:26px;height:3px;background:var(--acc)"></i>path used this cycle</span><span><i style="width:26px;height:0;border-top:3px dashed var(--acc)"></i>wrong guess or exception</span><span><i class="lg-t"></i>each instruction keeps its own colour</span><span><i class="lg-n"></i>moved this cycle</span><span><i class="kP"></i>an input it reads</span><span><i class="kC"></i>uses its result</span></div>

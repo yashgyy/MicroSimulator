@@ -327,7 +327,7 @@ function render(){
   const m=anim&&!matchMedia('(prefers-reduced-motion: reduce)').matches?snapPos():null;anim=false;
   const r=vert?diagramV():diagramH();
   $('dia').setAttribute('viewBox',`0 0 ${r.w} ${r.h}`);$('dia').classList.toggle('v',vert);$('dia').innerHTML=r.o;
-  if(m)flip(m,timer?Math.min(380,700/spd):380);
+  if(m)flip(m,timer&&spd==='fast'?340:380);
   stages();
   if(sd){
     const I=sd.ins,head=S.rob[0],by=sd.by?(sd.by.why==='exception'?`when #${sd.by.id} raised an exception`:sd.by.why==='jump'?`when decode found that #${sd.by.id} is a jump that fetch did not know about (it was not in the branch target buffer)`:`after branch #${sd.by.id} was mispredicted`):'';
@@ -350,10 +350,31 @@ function render(){
 }
 
 function fwd(){if(S.done||S.cycle>=MAXC){stop();return}step(S);anim=true;render()}
-let spd=2;
-const SPN={1:'slow',2:'normal',5:'fast'};
-function stop(){clearInterval(timer);timer=null;$('play').textContent='▶ Play';$('play').classList.remove('on');$('pbh').textContent='Step moves one clock cycle. Play keeps stepping on its own at the chosen speed: slow is 1 cycle a second, normal 2, fast 5. Drag the slider to jump to any cycle.'}
-function play(){if(timer){stop();return}if(S.done)goto(0);$('play').textContent='⏸ Pause';$('play').classList.add('on');$('pbh').textContent=`Playing at ${SPN[spd]} speed, ${spd} cycle${spd>1?'s':''} a second. Press Pause or Step to stop.`;timer=setInterval(()=>{fwd();if(S.done)stop()},1000/spd)}
+let spd='normal';
+const SPD={normal:1,fast:2};
+const HELP='Step moves one clock cycle. Play steps on its own: fast is 2 cycles a second, normal 1, and slow walks through each stage of a cycle with a short explanation. Drag the slider to jump to any cycle.';
+let gq=null,gi=0;
+function gclear(){for(const t of document.querySelectorAll('#dia text.gd,#stages li.gd'))t.classList.remove('gd');$('pbh').classList.remove('gdx')}
+function stop(){clearInterval(timer);clearTimeout(timer);timer=null;gq=null;gclear();$('play').textContent='▶ Play';$('play').classList.remove('on');$('pbh').textContent=HELP}
+const IDLE=/^(Empty|Nothing|All units are idle|No memory|The stations are empty)/;
+function gshow(){
+  // slow play: show one stage of this cycle at a time, then move to the next cycle
+  if(!timer)return;
+  if(!gq||gi>=gq.length){
+    if(S.done||S.cycle>=MAXC){stop();return}
+    fwd();const sn=S.sn||{};
+    gq=STAGES.map(([k,n],i)=>[i,n,sn[k]]).filter(x=>x[2]&&!IDLE.test(x[2]));gi=0;
+    if(!gq.length)gq=[[-1,'','Nothing moves this cycle.']];
+  }
+  const [i,n,t]=gq[gi++];gclear();
+  if(i>=0){for(const el of document.querySelectorAll('#dia text'))if(el.querySelector('.num')?.textContent===String(i+1))el.classList.add('gd');$('stages').children[i]?.classList.add('gd')}
+  $('pbh').classList.add('gdx');
+  $('pbh').innerHTML=`<b>Cycle ${S.cycle}${i>=0?` · ${i+1} ${esc(n)}`:''}</b> ${esc(t)}${S.done&&gi>=gq.length?' <b>The program has finished.</b>':''}`;
+  timer=setTimeout(gshow,Math.min(7000,2200+t.length*28));
+}
+function play(){if(timer){stop();return}if(S.done)goto(0);$('play').textContent='⏸ Pause';$('play').classList.add('on');
+  if(spd==='slow'){timer=1;gq=null;gshow();return}
+  $('pbh').textContent=`Playing at ${spd} speed, ${SPD[spd]} cycle${SPD[spd]>1?'s':''} a second. Press Pause or Step to stop.`;timer=setInterval(()=>{fwd();if(S.done)stop()},1000/SPD[spd])}
 
 $('ex').innerHTML=[...new Set(EXAMPLES.map(e=>e.g))].map(g=>`<optgroup label="${esc(g)}">${EXAMPLES.map((e,i)=>e.g===g?`<option value="${i}">${esc(e.name)}</option>`:'').join('')}</optgroup>`).join('');
 const tip=()=>{const x=EXAMPLES[exIdx];$('tip').innerHTML=x&&$('src').value===x.src?`<b>What to watch</b> ${esc(x.tip)}`:'<b>Your program</b> Step through it and watch the lit paths.'};
@@ -362,7 +383,7 @@ $('back').onclick=()=>{stop();goto(Math.max(0,S.cycle-1))};
 $('reset').onclick=()=>{stop();goto(0)};
 $('end').onclick=()=>{stop();goto(total)};
 $('play').onclick=play;
-for(const b of document.querySelectorAll('.sb'))b.onclick=()=>{spd=+b.dataset.s;for(const x of document.querySelectorAll('.sb'))x.setAttribute('aria-pressed',x===b);if(timer){stop();play()}else $('pbh').textContent=`Speed set to ${SPN[spd]}: press Play to step automatically at ${spd} cycle${spd>1?'s':''} a second.`};
+for(const b of document.querySelectorAll('.sb'))b.onclick=()=>{spd=b.dataset.s;for(const x of document.querySelectorAll('.sb'))x.setAttribute('aria-pressed',x===b);if(timer){stop();play()}else $('pbh').textContent=spd==='slow'?'Slow: press Play to walk through each cycle one stage at a time, with a short explanation of each.':`Speed set to ${spd}: press Play to step automatically at ${SPD[spd]} cycle${SPD[spd]>1?'s':''} a second.`};
 $('scrub').oninput=e=>{stop();goto(+e.target.value)};
 $('ex').onchange=e=>{stop();exIdx=+e.target.value;const x=EXAMPLES[exIdx];for(const[k,v]of Object.entries({...DEF,...x.cfg}))$(k).value=String(v);$('src').value=x.src;sel=null;rebuild(x.cyc);tip()};
 let deb;$('src').oninput=()=>{stop();clearTimeout(deb);deb=setTimeout(()=>{sel=null;rebuild(0);tip()},350)};
