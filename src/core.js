@@ -240,13 +240,13 @@ function step(S){
   {const left=S.iq.filter(e=>!iss.includes(e));let t=iss.length?`Sent ${iss.map(d=>`#${d.id} ${d.ins.op} to ${d.fu}`).join(', ')}.`:left.length?`Nothing can go yet. #${left[0].id}: ${left[0].wait}`:'The stations are empty.';
    const jump=iss.find(d=>left.some(e=>e.id<d.id));if(jump&&cfg.ooo)t+=` #${jump.id} went ahead of older #${left.find(e=>e.id<jump.id).id}, which is still waiting: that is out-of-order execution.`;else if(iss.length&&left.length)t+=` ${left.length} still waiting.`;sn.iss=t}
   // 3 rename and dispatch
-  const ren=[];let stall='';
+  const ren=[];let stall='';S.renStall='';
   while(S.dl.length&&ren.length<cfg.w){
     const d=S.dl[0],g=grp(d.ins);
     if(S.rob.length>=cfg.rob)stall=`The reorder buffer is full (${cfg.rob} entries); it waits for the oldest instruction to commit.`;
     else if(!d.early&&S.iq.filter(e=>grp(e.ins)===g).length>=cfg.iq)stall=`The ${GN[g]} reservation stations are all taken (${cfg.iq}).`;
     else if(hasDest(d.ins)&&!S.free.length)stall=`No free physical registers: all ${cfg.prf} are in use until an older instruction commits and frees one.`;
-    if(stall){d.wait=stall;break}
+    if(stall){d.wait=stall;S.renStall=S.rob.length>=cfg.rob?'reorder buffer full':hasDest(d.ins)&&!S.free.length&&!(S.iq.filter(e=>grp(e.ins)===g).length>=cfg.iq)?'no free registers':GN[g]+' stations full';break}
     S.dl.shift();
     d.src=SRC[d.ins.t].map(f=>{const r=d.ins[f];if(!r)return{r,p:0,val:0,tag:null};const p=S.map[r],pr=S.pw[p];return pr&&(pr.st==='IQ'||pr.st==='EX')?{r,p,val:0,tag:pr,from:pr.id}:{r,p,val:S.prf[p],tag:null,from:pr?.id}});
     d.deps=[...new Set(d.src.map(s=>s.from).filter(Boolean))];

@@ -1040,13 +1040,13 @@ function step(S){
   {const left=S.iq.filter(e=>!iss.includes(e));let t=iss.length?`Sent ${iss.map(d=>`#${d.id} ${d.ins.op} to ${d.fu}`).join(', ')}.`:left.length?`Nothing can go yet. #${left[0].id}: ${left[0].wait}`:'The stations are empty.';
    const jump=iss.find(d=>left.some(e=>e.id<d.id));if(jump&&cfg.ooo)t+=` #${jump.id} went ahead of older #${left.find(e=>e.id<jump.id).id}, which is still waiting: that is out-of-order execution.`;else if(iss.length&&left.length)t+=` ${left.length} still waiting.`;sn.iss=t}
   // 3 rename and dispatch
-  const ren=[];let stall='';
+  const ren=[];let stall='';S.renStall='';
   while(S.dl.length&&ren.length<cfg.w){
     const d=S.dl[0],g=grp(d.ins);
     if(S.rob.length>=cfg.rob)stall=`The reorder buffer is full (${cfg.rob} entries); it waits for the oldest instruction to commit.`;
     else if(!d.early&&S.iq.filter(e=>grp(e.ins)===g).length>=cfg.iq)stall=`The ${GN[g]} reservation stations are all taken (${cfg.iq}).`;
     else if(hasDest(d.ins)&&!S.free.length)stall=`No free physical registers: all ${cfg.prf} are in use until an older instruction commits and frees one.`;
-    if(stall){d.wait=stall;break}
+    if(stall){d.wait=stall;S.renStall=S.rob.length>=cfg.rob?'reorder buffer full':hasDest(d.ins)&&!S.free.length&&!(S.iq.filter(e=>grp(e.ins)===g).length>=cfg.iq)?'no free registers':GN[g]+' stations full';break}
     S.dl.shift();
     d.src=SRC[d.ins.t].map(f=>{const r=d.ins[f];if(!r)return{r,p:0,val:0,tag:null};const p=S.map[r],pr=S.pw[p];return pr&&(pr.st==='IQ'||pr.st==='EX')?{r,p,val:0,tag:pr,from:pr.id}:{r,p,val:S.prf[p],tag:null,from:pr?.id}});
     d.deps=[...new Set(d.src.map(s=>s.from).filter(Boolean))];
@@ -1261,7 +1261,7 @@ function diagramH(){
   const c=S.cycle,cf=S.cfg,A=S.act,any=p=>[...A].some(a=>a.startsWith(p));
   const rh=17,top=62,fh=Math.max(2,cf.w)*22;
   const cols=cf.rob<=8?1:cf.rob<=16?2:4,per=Math.ceil(cf.rob/cols),rrh=Math.min(18,148/per),rw=240/cols,robB=top+per*rrh;
-  const comY=Math.max(robB,top+fh)+34,regY=comY+64,prfY=regY+64+34,prfB=prfY+Math.ceil(cf.prf/8)*17;
+  const comY=Math.max(robB,top+fh)+34,regY=Math.max(comY+64,top+fh+48+Math.max(2,cf.w)*22+44),prfY=regY+64+34,prfB=prfY+Math.ceil(cf.prf/8)*17;
   const bb=btbBox(64,top+184,166),rsY=top+184+bb.h+32,rb=rasBox(64,rsY,166);
   const opY=Math.max(prfB+40,rsY+rb.h+36),opnY=opY+16,cfY=opY+32,rsTop=opY+54,rsH=cf.iq*rh,uTop=rsTop+rsH+38,uH=52,cdbY=uTop+uH+30;
   const cdb=A.has('cdb'),mis=A.has('mis')&&!S.redir?.early,exc=A.has('exc');
@@ -1274,7 +1274,10 @@ function diagramH(){
   if(A.has('jdec'))o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,'mis')+T(528,top+fh+24,`decode found a ${{C:'call',RT:'return'}[S.all[S.redir.by-1].ins.t]||'jump'}`,'sm hot');
   else if(A.has('ebr')){const m=S.redir?.early;o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,m?'mis':'')+T(528,top+fh+24,m?'decode found a wrong guess':'beq / bne checked in decode','sm hot')}
   o+=W(`200,${top+40} 238,${top+40}`,A.has('fetch'))+W(`430,${top+fh/2} 468,${top+fh/2}`,S.dl.some(d=>d.ev[c]==='D'));
-  o+=W(`565,${top+fh} 565,${opY}`,any('op:'),false)+W(`120,${opY} 600,${opY}`,any('op:'),false);
+  // 3 rename & dispatch: a box under decode, with wires out to the reorder buffer, the register map and the operation bus
+  const py=top+fh+48,rnL=S.all.filter(d=>d.ev[c]==='R'),rnN=Math.max(2,cf.w),rnB=py+rnN*22,yR=Math.min(py+12,robB-10),yM=rnB-10;
+  o+=W(`640,${top+fh} 640,${py-2}`,rnL.length)+W(`520,${rnB} 520,${opY}`,any('op:'),false)+W(`120,${opY} 600,${opY}`,any('op:'),false);
+  o+=W(`690,${yR===py+12?yR:py+12} 712,${yR===py+12?yR:py+12} 712,${yR} 738,${yR}`,rnL.length)+W(`690,${yM} 726,${yM} 726,${yM<regY?regY-2:regY+62}`,rnL.some(d=>d.pd!=null));
   o+=W(`840,${prfB} 840,${opnY}`,any('opnd:'),false)+W(`170,${opnY} 840,${opnY}`,any('opnd:'),false);
   o+=W(`860,${robB} 860,${comY-2}`,A.has('commit')||A.has('store')||exc)+W(`860,${comY+30} 860,${regY-2}`,A.has('commit'))+W(`860,${regY+64} 860,${prfY-2}`,any('op:'));
   o+=W(`980,${comY+15} 992,${comY+15} 992,${rsTop+16} 982,${rsTop+16}`,A.has('store'));
@@ -1285,7 +1288,9 @@ function diagramH(){
   // labels on the wires
   o+=T(116,top+140,mis?'wrong guess: redirect fetch':'branch result','sm'+(mis?' hot':''));
   if(exc)o+=T(420,top+fh+31,'exception: flush and redirect fetch','sm hot');
-  o+=`<text x="575" y="${opY-8}" class="lb"><tspan class="num">3</tspan> Rename &amp; dispatch</text>`+T(124,opY-6,'operation bus','sm')+T(848,opnY+4,'operand buses','sm');
+  o+=ST(486,py-10,3,'Rename & dispatch')+stack(486,py,204,rnN,22,rnL,d=>[`#${d.id} ${d.ins.op}`,d.pd!=null?`x${d.ins.rd} → p${d.pd}`:'no result',false]);
+  if(S.renStall)o+=T(492,py+rnN*22+14,'stalled: '+S.renStall,'sm hot');
+  o+=T(530,opY-6,'to stations','sm')+T(124,opY-6,'operation bus','sm')+T(848,opnY+4,'operand buses','sm');
   o+=`<text x="30" y="${cdbY+24}" class="lb"><tspan class="num">7</tspan> Write back · common data bus</text>`+T(766,prfB+22,'results','sm');
   o+=T(868,regY-12,'commit map','sm')+T(868,prfY-12,'look up','sm');
   o+=`<text class="sm" text-anchor="middle" transform="translate(999 ${(comY+rsTop)/2+40}) rotate(90)">store data</text>`;
@@ -1293,7 +1298,7 @@ function diagramH(){
   o+=`<text x="20" y="${top-14}" class="lb">Branch predictor</text>`+predBox(20,top,180,4).o;
   o+=`<text x="64" y="${top+176}" class="lb">Branch target buffer</text>`+bb.o;
   o+=`<text x="64" y="${rsY-8}" class="lb">Return address stack</text>`+rb.o;
-  const py=top+fh+48;o+=`<text x="240" y="${py-10}" class="lb">Program</text>`+codeBox(240,py,300,opY-40-py);
+  o+=`<text x="240" y="${py-10}" class="lb">Program</text>`+codeBox(240,py,232,opY-40-py);
   // 1 fetch, 2 decode
   o+=ST(240,top-14,1,'Fetch')+T(430,top-14,S.done?'done':`PC ${hex(S.pc*4)}`,'sm','end');
   o+=stack(240,top,190,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,ftag(d),!!d.wait])+dropRows(240,top,190,22);
