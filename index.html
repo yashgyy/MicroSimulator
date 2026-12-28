@@ -207,6 +207,10 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .hw2 i{font-style:normal;font-weight:700;color:var(--acc);min-width:14px}
 .hw2 span{color:var(--mut);font-size:14px}
 .hw2 span b{font-weight:600;color:var(--ink)}
+.ft{padding-top:0}
+.ft hr{border:0;border-top:1px solid var(--ln);margin:0 0 16px}
+.ft p{margin:0;font-size:15px;color:var(--mut)}
+.ft a{color:var(--acc);font-weight:600}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
 .legend i{display:inline-block;vertical-align:middle;margin-right:6px}
 .under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
@@ -347,26 +351,6 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
   <p class="lead" style="font-size:16px">Each bar is one instruction, from fetch to commit, split by what it was doing. Long red-pink parts mean it was waiting for an input; long dark parts mean it had finished but was waiting for older instructions to commit.</p>
   <div class="tw" id="tw"></div>
 </div></section>
-
-<section class="band" style="padding-top:0" id="lat"><div class="wrap">
-  <h2>Instruction latencies</h2>
-  <p class="lead" style="font-size:16px">Latency is the number of cycles an instruction spends in its execution unit. A dependent instruction can issue in the very next cycle, so a chain of adds runs one per cycle. On top of this, every instruction spends at least a cycle each in fetch, decode, rename, issue, write back and commit.</p>
-  <div class="ltw"><table class="lt">
-    <thead><tr><th>Instructions</th><th>Unit</th><th>Latency</th><th>Notes</th></tr></thead>
-    <tbody>
-      <tr><td><code>add sub and or xor slt sll</code><br><code>addi slli li</code></td><td>Integer ALU (×2)</td><td class="n">1</td><td>Two can run each cycle, one in each integer unit.</td></tr>
-      <tr><td><code>beq bne blt bge j</code></td><td>Integer ALU</td><td class="n">1</td><td>A wrong guess is found at write back and fetch is redirected. With “Check beq / bne in: Decode”, <code>beq</code> and <code>bne</code> are checked in decode when both values are already known.</td></tr>
-      <tr><td><code>call ret</code></td><td>Integer ALU</td><td class="n">1</td><td><code>call</code> writes the return address into <code>x1</code>. Fetch guesses where a <code>ret</code> goes back to with the return address stack; a wrong guess is found when the <code>ret</code> executes.</td></tr>
-      <tr><td><code>mul</code></td><td>Multiply / divide</td><td class="n">3</td><td>Pipelined: a new <code>mul</code> can start every cycle.</td></tr>
-      <tr><td><code>div</code></td><td>Multiply / divide</td><td class="n">8</td><td><b>Not pipelined</b>: the unit is busy for all 8 cycles, so the next <code>mul</code> or <code>div</code> waits. Dividing by zero raises an exception.</td></tr>
-      <tr><td><code>lw</code>, L1 hit</td><td>Load / store</td><td class="n">3</td><td>1 cycle to compute the address, 2 to read the cache.</td></tr>
-      <tr><td><code>lw</code>, L1 miss</td><td>Load / store</td><td class="n" id="lmiss">13</td><td>1 for the address plus the miss penalty, now <b id="lmp">12</b> cycles (set it under Core settings). If an earlier miss is already fetching the same line, the load waits only for the time left.</td></tr>
-      <tr><td><code>lw</code>, forwarded</td><td>Load / store</td><td class="n">2</td><td>An older <code>sw</code> to the same address hands over its value directly, with no cache access.</td></tr>
-      <tr><td><code>sw</code></td><td>Load / store</td><td class="n">1</td><td>Only computes the address. The value is written to the cache and memory when the store commits.</td></tr>
-    </tbody>
-  </table></div>
-</div></section>
-
 <section class="band"><div class="wrap">
   <h2>Same program, other cores</h2>
   <p class="lead" style="font-size:16px">How long this program takes on the core above, and on a few variations of it. Fewer cycles is better.</p>
@@ -396,6 +380,30 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <li><i>8</i><div><b>Commit</b> Makes the oldest finished results permanent, writes stores to memory, and takes exceptions.</div></li>
   </ol>
 </div></section>
+
+<section class="band" style="padding-top:0" id="lat"><div class="wrap">
+  <h2>Instruction latencies</h2>
+  <p class="lead" style="font-size:16px">Latency is the number of cycles an instruction spends in its execution unit. A dependent instruction can issue in the very next cycle, so a chain of adds runs one per cycle. On top of this, every instruction spends at least a cycle each in fetch, decode, rename, issue, write back and commit.</p>
+  <div class="ltw"><table class="lt">
+    <thead><tr><th>Instructions</th><th>Unit</th><th>Latency</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><code>add sub and or xor slt sll</code><br><code>addi slli li</code></td><td>Integer ALU (×2)</td><td class="n">1</td><td>Two can run each cycle, one in each integer unit.</td></tr>
+      <tr><td><code>beq bne blt bge j</code></td><td>Integer ALU</td><td class="n">1</td><td>A wrong guess is found at write back and fetch is redirected. With “Check beq / bne in: Decode”, <code>beq</code> and <code>bne</code> are checked in decode when both values are already known.</td></tr>
+      <tr><td><code>call ret</code></td><td>Integer ALU</td><td class="n">1</td><td><code>call</code> writes the return address into <code>x1</code>. Fetch guesses where a <code>ret</code> goes back to with the return address stack; a wrong guess is found when the <code>ret</code> executes.</td></tr>
+      <tr><td><code>mul</code></td><td>Multiply / divide</td><td class="n">3</td><td>Pipelined: a new <code>mul</code> can start every cycle.</td></tr>
+      <tr><td><code>div</code></td><td>Multiply / divide</td><td class="n">8</td><td><b>Not pipelined</b>: the unit is busy for all 8 cycles, so the next <code>mul</code> or <code>div</code> waits. Dividing by zero raises an exception.</td></tr>
+      <tr><td><code>lw</code>, L1 hit</td><td>Load / store</td><td class="n">3</td><td>1 cycle to compute the address, 2 to read the cache.</td></tr>
+      <tr><td><code>lw</code>, L1 miss</td><td>Load / store</td><td class="n" id="lmiss">13</td><td>1 for the address plus the miss penalty, now <b id="lmp">12</b> cycles (set it under Core settings). If an earlier miss is already fetching the same line, the load waits only for the time left.</td></tr>
+      <tr><td><code>lw</code>, forwarded</td><td>Load / store</td><td class="n">2</td><td>An older <code>sw</code> to the same address hands over its value directly, with no cache access.</td></tr>
+      <tr><td><code>sw</code></td><td>Load / store</td><td class="n">1</td><td>Only computes the address. The value is written to the cache and memory when the store commits.</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<footer class="band ft"><div class="wrap">
+  <hr>
+  <p>Made by <a href="https://www.linkedin.com/in/yashsinghaldev/" target="_blank" rel="noopener">Yash Singhal</a></p>
+</div></footer>
 
 <script>
 {
