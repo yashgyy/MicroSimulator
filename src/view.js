@@ -1,5 +1,5 @@
 /* ---------- page ---------- */
-let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12,spec:0},S=null,total=0,sel=null,hov=null,timer=null,exIdx=0,capped=false,anim=false,vert=false;
+let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12,spec:0},S=null,total=0,sel=null,hov=null,hovPc=null,timer=null,exIdx=0,capped=false,anim=false,vert=false;
 const CFG=['w','rob','iq','prf','ooo','eb','btb','ras','miss','spec'];
 const DEF={w:'2',rob:'16',iq:'3',prf:'32',ooo:'1',eb:'0',btb:'8',ras:'8',bp:'2bit',miss:'12',spec:'0'};
 
@@ -50,6 +50,7 @@ function codeBox(x,y,w,h){
   const retAt=new Set(S.cfg.ras?S.ras:[]),fnL=new Set(P.prog.filter(I=>I&&I.t==='C').flatMap(I=>P.prog[I.target]?.labels||[]));
   const fi=L.findIndex(l=>l.I&&l.I.pc===S.pc),focus=fi<0?L.length-1:fi,old=S.rob[0]?L.findIndex(l=>l.I&&l.I.pc===S.rob[0].ins.pc):-1;
   let s0=Math.max(0,Math.min(L.length-rows,(old>=0&&old<focus?old:focus)-1));if(focus>=s0+rows)s0=focus-rows+1;s0=Math.max(0,s0);
+  const hi=hovPc==null?-1:L.findIndex(l=>l.I&&l.I.pc===hovPc);if(hi>=0&&(hi<s0||hi>=s0+rows))s0=Math.max(0,Math.min(L.length-rows,hi-1));
   let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
   L.slice(s0,s0+rows).forEach((l,i)=>{const yy=y+3+i*18;
     if(l.lab){o+=T(x+24,yy+13,l.lab+':','dim');if(fnL.has(l.lab))o+=T(x+24+(l.lab.length+2)*7.8,yy+13,'(function)','sm');return}
@@ -302,15 +303,21 @@ function flip(m,dur){
 }
 
 /* ---------- hover to trace: inputs and the instructions that use the result ---------- */
+/* draw only the diagram again (used to scroll the program box to a hovered line) */
+function redrawDia(){const r=vert?diagramV():diagramH();$('dia').setAttribute('viewBox',`0 0 ${r.w} ${r.h}`);$('dia').innerHTML=r.o}
 function trace(){
   const id=hov??sel;
   for(const e of document.querySelectorAll('.tA,.tP,.tC'))e.classList.remove('tA','tP','tC');
   const d=id&&S.all[id-1];
   for(const el of [$('dia'),$('tl'),$('tw')])el.classList.toggle('tracing',!!d);
-  if(!d){$('trace').innerHTML='Hover over an instruction, or tap one, to see what it depends on and what depends on it.';return}
+  if(!d){for(const e of document.querySelectorAll('#dia .cl.tL'))e.classList.remove('tL');$('trace').innerHTML='Hover over an instruction, or tap one, to see what it depends on and what depends on it.';return}
   const cons=S.all.filter(x=>x.st!=='X'&&x.deps?.includes(d.id)).map(x=>x.id);
   const tag=(ids,cls)=>{for(const i of ids)for(const e of document.querySelectorAll(`[data-id="${i}"]`))e.classList.add(cls)};
   tag([d.id],'tA');tag(d.deps||[],'tP');tag(cons,'tC');
+  for(const e of document.querySelectorAll('#dia .cl.tL'))e.classList.remove('tL');
+  let line=document.querySelector(`#dia .cl[data-pc="${d.ins.pc}"]`);
+  if(!line&&hovPc!==d.ins.pc){hovPc=d.ins.pc;redrawDia();trace();return}
+  if(line){line.classList.add('tL');line.style.setProperty('--h',hue(d.id))}
   const ins=(d.src||[]).filter(s=>s.r).map(s=>s.from?`x${s.r} from #${s.from}`:`x${s.r} (already committed)`);
   $('trace').innerHTML=`<b>#${d.id} ${esc(d.ins.text)}</b> · `+(d.src?(ins.length?`reads ${esc(ins.join(', '))} <i class="kP"></i>`:'reads no registers'):'not renamed yet')+(cons.length?` · its result feeds ${cons.map(i=>'#'+i).join(', ')} <i class="kC"></i>`:hasDest(d.ins)?' · nothing uses its result yet':'');
 }
@@ -437,7 +444,7 @@ for(const k of[...CFG,'bp'])$(k).onchange=()=>{stop();rebuild(S?S.cycle:0)};
 document.addEventListener('click',e=>{const t=e.target.closest('[data-id]');if(!t)return;const id=+t.dataset.id;sel=sel===id?null:id;render()});
 for(const id of['dia','tl','tw']){const el=$(id);
   el.addEventListener('pointerover',e=>{const t=e.target.closest('[data-id]'),n=t?+t.dataset.id:null;if(n!==hov){hov=n;trace()}});
-  el.addEventListener('pointerleave',()=>{hov=null;trace()})}
+  el.addEventListener('pointerleave',()=>{hov=null;if(hovPc!=null){hovPc=null;redrawDia()}trace()})}
 document.addEventListener('keydown',e=>{if(/TEXTAREA|SELECT|INPUT/.test(e.target.tagName))return;
   if(e.key==='ArrowRight'){e.preventDefault();stop();fwd()}else if(e.key==='ArrowLeft'){e.preventDefault();stop();goto(Math.max(0,S.cycle-1))}else if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();play()}});
 const ro=new ResizeObserver(()=>{const v=$('dg').clientWidth<880;if(v!==vert){vert=v;if(S)render()}});ro.observe($('dg'));
