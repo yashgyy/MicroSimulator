@@ -52,7 +52,7 @@ function init(P,cfg){
     mem:{...P.mem},cache:[0,1,2,3].map(()=>[{v:0},{v:0}]),lru:0,pred:Array(16).fill(1),all:[],
     act:new Set(),cm:[],redir:null,sn:{},memEv:[],excNow:null,predPc:null,updPc:null,
     btb:Array(cfg.btb||0).fill(null),btbHot:[],btbNew:[],ras:[],rasC:[],rasEv:[],lastT:{},cacheEv:[],
-    touch:{},ldWait:{},st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,replay:0,btbLook:0,btbHit:0,late:0,ret:0,retMis:0},done:!P.prog.length};
+    touch:{},ldWait:{},fPc0:null,fGot:[],st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,replay:0,btbLook:0,btbHit:0,late:0,ret:0,retMis:0},done:!P.prog.length};
 }
 const mark=(d,c,L)=>{d.ev[c]=L};
 // integer and FP physical registers have separate free lists
@@ -142,7 +142,7 @@ function retGuess(S,I,d){
   return t!=null?{to:t,src:'btb'}:null;
 }
 function fetchNote(S,got,pc0,cfg){
-  let t=`Fetched ${got.map(d=>`#${d.id} ${d.ins.op}`).join(', ')} from ${hex(pc0*4)}.`;
+  let t=`The PC is ${hex(pc0*4)}: the L1 instruction cache hands over ${got.length>1?'the instructions there':'the instruction there'}, and fetch takes ${got.map(d=>`#${d.id} ${d.ins.op}`).join(', ')}.`;
   for(const d of got){const I=d.ins;if(!isCtl(I))continue;
     if(d.btbMiss){t+=` #${d.id} ${I.op} is not in the branch target buffer, so fetch does not know it is a ${I.t==='B'?'branch':I.t==='C'?'call':I.t==='RT'?'return':'jump'} and carries straight on${I.t==='B'?'':'; decode will catch it'}.`;continue}
     const inB=cfg.btb?'is in the branch target buffer':'is known';
@@ -174,7 +174,7 @@ function exec(S,d,u,c){
       const asT=v=>I.op==='flw'?(+v||0):v|0;
       if(st){d.lsrc='st';d.val=asT(st.sval);lat=2;S.st.fwd++;d.note=`value forwarded from store #${st.id}`;d.from=`store #${st.id}, forwarded (no cache access)`;S.cacheEv.push({k:'fwd',id:d.id,addr:d.addr,val:d.val,from:st.id});S.memEv.push(`#${d.id} ${I.op} ${hex(d.addr)}: took the value ${fv(d.val)} from store #${st.id}, no cache access needed`)}
       else{const r=look(S,d.addr,c);d.lsrc=r.kind;d.val=asT(S.mem[d.addr]);lat=1+r.lat;d.note=r.note+(d.past.length?` · went ahead of store #${d.past.join(', #')}`:'');S.act.add('mem');S.touch[d.addr]={k:'r',id:d.id,c,val:d.val};
-        d.from=r.kind==='hit'?`L1 cache, set ${r.set} way ${r.way} (hit)`:`main memory, via the L1 cache (miss; the line arrives in cycle ${r.arrive})`;
+        d.from=r.kind==='hit'?`L1 cache, set ${r.set} way ${r.way} (hit)`:`main memory, via the L1 data cache (miss; the line arrives in cycle ${r.arrive})`;
         S.cacheEv.push({k:r.kind,id:d.id,addr:d.addr,val:d.val,set:r.set,way:r.way,ln:r.ln,arrive:r.arrive});
         S.memEv.push(`#${d.id} ${I.op} ${hex(d.addr)}: `+(r.kind==='hit'?`${r.note}: read ${fv(d.val)} from the cache (${r.lat} cycles)`:`${r.note}; the value ${fv(d.val)} reaches the load in ${r.lat} cycles`))}}
   }
@@ -200,7 +200,7 @@ function issue(S,c){
 function step(S){
   if(S.done)return;
   const c=++S.cycle,cfg=S.cfg,sn=S.sn={};
-  S.cm=[];S.act=new Set();S.redir=null;S.btbHot=[];S.btbNew=[];S.fdrop=[];S.fdropWhy='';S.rasEv=[];S.cacheEv=[];S.memEv=[];S.predPc=null;S.updPc=null;S.excNow=null;
+  S.cm=[];S.act=new Set();S.redir=null;S.fPc0=null;S.fGot=[];S.btbHot=[];S.btbNew=[];S.fdrop=[];S.fdropWhy='';S.rasEv=[];S.cacheEv=[];S.memEv=[];S.predPc=null;S.updPc=null;S.excNow=null;
   S.cache.forEach((set,si)=>set.forEach((w,way)=>{if(w.v&&w.fill&&w.f===c){w.fill=0;S.cacheEv.push({k:'fill',set:si,way,ln:w.ln});S.memEv.push(`Line ${hex(w.ln<<4)}–${hex((w.ln<<4)+15)} arrived from main memory and was written into set ${si}, way ${way}`)}}));
   // 8 commit: oldest first, in program order; an exception is taken here
   let n=0;
@@ -215,7 +215,7 @@ function step(S){
     }
     S.rob.shift();n++;
     if(cfg.ras){if(I.t==='C'){if(S.rasC.length>=cfg.ras)S.rasC.shift();S.rasC.push(I.pc+1)}else if(I.t==='RT')S.rasC.pop()}
-    if(I.t==='S'){S.mem[d.addr]=d.sval;S.touch[d.addr]={k:'w',id:d.id,c,val:d.sval};const r=storeLine(S,d.addr,c);S.cacheEv.push({k:'store',id:d.id,addr:d.addr,val:d.sval,set:r.set,way:r.way,op:I.op});S.memEv.push(`#${d.id} ${I.op} wrote ${fv(d.sval)} to ${hex(d.addr)} as it committed: into the L1 cache (set ${r.set}, way ${r.way}${r.hit?'':', line allocated'}) and main memory`)}
+    if(I.t==='S'){S.mem[d.addr]=d.sval;S.touch[d.addr]={k:'w',id:d.id,c,val:d.sval};const r=storeLine(S,d.addr,c);S.cacheEv.push({k:'store',id:d.id,addr:d.addr,val:d.sval,set:r.set,way:r.way,op:I.op});S.memEv.push(`#${d.id} ${I.op} wrote ${fv(d.sval)} to ${hex(d.addr)} as it committed: into the L1 data cache (set ${r.set}, way ${r.way}${r.hit?'':', line allocated'}) and main memory`)}
     if(d.pd!=null){S.cmap[I.rd]=d.pd;if(d.old)give(S,d.old)}
     d.st='C';d.cAt=c;mark(d,c,'C');S.st.commit++;S.cm.push(d);S.act.add(I.t==='S'?'store':'commit');
   }
@@ -299,7 +299,8 @@ function step(S){
       // the fetch group is read as a whole; the slots behind a taken jump or branch are dropped at once
       if(t){for(let j=k+1,p=I.pc+1;j<cfg.w&&p<S.P.prog.length;j++,p++)S.fdrop.push(S.P.prog[p]);S.fdropWhy=lbWhy(I);S.st.fdrop=(S.st.fdrop||0)+S.fdrop.length;break}
     }
-    if(got.length){S.act.add('fetch');const lb=got.at(-1),br=got.find(d=>d.ins.t==='B');if(br)S.predPc=br.ins.pc;
+    S.fPc0=pc0;S.fGot=got;
+    if(got.length){S.act.add('fetch');S.st.ifetch=(S.st.ifetch||0)+1;const lb=got.at(-1),br=got.find(d=>d.ins.t==='B');if(br)S.predPc=br.ins.pc;
       sn.fetch=fetchNote(S,got,pc0,cfg)}
     else sn.fetch='Nothing left to fetch.';
   }else sn.fetch='Stalled: decode still holds older instructions.';

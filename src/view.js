@@ -162,11 +162,39 @@ function lsqBox(x,y,w,kind){
   // the bottom line says what this queue did this cycle, in words
   const ev=S.cacheEv.filter(e=>e.id&&S.all[e.id-1]?.ins.t===kind);let say='',hot=1;
   const e0=ev[0];
-  if(e0){const op=S.all[e0.id-1].ins.op;say=e0.k==='fwd'?`#${e0.id} ${op} gets ${fv(e0.val)} from sw #${e0.from}`:e0.k==='hit'?`#${e0.id} ${op} reads the L1 cache: hit`:e0.k==='miss'?`#${e0.id} ${op}: L1 miss, reads memory`:e0.k==='wait'?`#${e0.id} ${op}: line already coming`:`#${e0.id} ${op} writes ${fv(e0.val)} to memory`}
+  if(e0){const op=S.all[e0.id-1].ins.op;say=e0.k==='fwd'?`#${e0.id} ${op} gets ${fv(e0.val)} from sw #${e0.from}`:e0.k==='hit'?`#${e0.id} ${op}: L1 data cache hit`:e0.k==='miss'?`#${e0.id} ${op}: L1 miss, reads memory`:e0.k==='wait'?`#${e0.id} ${op}: line already coming`:`#${e0.id} ${op} writes ${fv(e0.val)} to memory`}
   else if(st&&L.some(d=>d.ev[c]==='I'))say=`#${L.find(d=>d.ev[c]==='I').id} sw: address and data now known`;
   else if(S.renStall===(st?'store':'load')+' queue full')say='full, so rename waits';
   else{hot=0;const more=L.length-QR;say=more>0?`+${more} more`:flag?'⚑ went ahead of an unknown store':!L.length?'empty':st?'writes memory at commit':'data from a store or the cache'}
   o+=T(x+10,y+QH-6,tr(say,Math.floor((w-16)/6.3)),'sm'+(hot?' hot':L.length?'':' dim'));
+  return o;
+}
+/* PC register: where fetch reads next, and why it holds that value */
+const PCH=62,ICH=22+4*16+20;
+function pcWhy(){
+  const g=S.fGot,L=g.at(-1),R=S.redir,n=g.length,inc=`+${n*4}: read ${n} instruction${n>1?'s':''}`;
+  if(S.excNow)return ['exception',S.excNow.h!=null?`→ handler at ${hex(S.excNow.h*4)}`:'fetching stops'];
+  if(R){const w=R.replay?'load replay':R.jdec?'decode found a jump':S.all[R.by-1]?.ins.t==='RT'?'ret guessed wrong':'branch guessed wrong';return [w,n?`→ ${hex(R.to*4)}, then ${L.predT?'guessed jump':'+'+n*4}`:`→ set to ${hex(R.to*4)}`]}
+  if(!n)return !S.cycle?['start of the program','']:S.pc>=P.prog.length?['end of the program','nothing left to fetch']:['unchanged:','fetch is stalled'];
+  if(!L.predT)return [inc,''];
+  const I=L.ins,at=`${I.op} at ${hex(I.pc*4)}`,to=`→ jumps to ${hex(L.predNext*4)}`;
+  return I.t==='B'?[`${at} guessed taken`,to]:I.t==='RT'?[L.rasSrc==='ras'?'ret: from the return stack':'ret: last time’s target',to]:[`${at}: in the BTB`,to];
+}
+function pcBox(x,y,w){
+  const g=S.fGot,R=S.redir,hot=!!(R||S.excNow||(g.length&&g.at(-1).predT)),[a,b]=pcWhy(),m=Math.floor((w-16)/6.2);
+  return `<rect class="bx" x="${x}" y="${y}" width="${w}" height="${PCH}"/>`+T(x+10,y+23,S.done?'—':hex(S.pc*4),'pcv')+T(x+w-8,y+20,'next to fetch','sm','end')+T(x+10,y+40,tr(a,m),'sm'+(hot?' hot':''))+T(x+10,y+55,tr(b||(g.length?`this cycle read ${hex(S.fPc0*4)}`:''),m),'sm'+(hot&&b?' hot':' dim'));
+}
+/* L1 instruction cache, perfect: the 16-byte line (4 instructions) the PC pointed into this cycle */
+function icBox(x,y,w){
+  const g=S.fGot,read=new Map(g.map(d=>[d.ins.pc,d])),p0=g.length?S.fPc0:Math.min(S.pc,Math.max(0,P.prog.length-1)),b=p0&~3,n=Math.floor((w-16)/7.2);
+  let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${ICH}"/>`+T(x+10,y+17,`line ${hex(b*4)}–${hex(b*4+12)}`,'sm')+T(x+w-8,y+17,`perfect · ${S.st.ifetch||0} reads, all hits`,'sm','end');
+  o+=`<line class="sep" x1="${x}" y1="${y+22}" x2="${x+w}" y2="${y+22}"/>`;
+  for(let i=0;i<4;i++){const pc=b+i,I=P.prog[pc],yy=y+24+i*16,d=read.get(pc);
+    if(!I){o+=T(x+10,yy+12,`${hex(pc*4)}  (past the end)`,'dim');continue}
+    if(d)o+=chip(d,x+2,yy,w-4,15,`${hex(pc*4)}  ${I.text}`,`◀ read as #${d.id}`,'ic');
+    else o+=T(x+10,yy+12,tr(`${hex(pc*4)}  ${I.text}`,n),'dim')}
+  const more=g.filter(d=>(d.ins.pc&~3)!==b);
+  o+=T(x+10,y+ICH-6,!g.length?'nothing read this cycle':more.length?`and ${more.length} more from line ${hex((more[0].ins.pc&~3)*4)}`:'every fetch hits: no waiting','sm'+(g.length?'':' dim'));
   return o;
 }
 /* branch target buffer: which addresses hold a branch or jump, and where it goes */
@@ -207,7 +235,7 @@ function dropRows(x,y,w,rh){
 /* ---------- wide layout, modelled on the textbook figure ---------- */
 function diagramH(){
   const c=S.cycle,cf=S.cfg,A=S.act,any=p=>[...A].some(a=>a.startsWith(p)),G=Gs(),fp=P.fp;
-  const rh=17,top=62,fh=Math.max(2,cf.w)*22;
+  const rh=17,b0=62,top=b0+ICH+46,fh=Math.max(2,cf.w)*22;
   const cols=cf.rob<=8?1:cf.rob<=16?2:4,per=Math.ceil(cf.rob/cols),rrh=Math.min(18,148/per),rw=240/cols,robB=top+per*rrh;
   const comY=Math.max(robB,top+fh)+34,regY=Math.max(comY+CMH+34,top+fh+48+Math.max(2,cf.w)*22+44),prfY=regY+64+34,prfI=prfY+prfH(),fmY=prfI+46,fpY=fmY+mapH(1,4)+34,prfB=fp?fpY+prfH(1):prfI;
   const bb=btbBox(64,top+184,166),rsY=top+184+bb.h+32,rb=rasBox(64,rsY,166);
@@ -221,7 +249,11 @@ function diagramH(){
   if(exc)o+=W(`740,${comY+15} 706,${comY+15} 706,${top+fh+16} 335,${top+fh+16} 335,${top+fh+2}`,true,true,'mis');
   if(A.has('jdec'))o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,'mis')+T(528,top+fh+24,`decode found a ${{C:'call',RT:'return'}[S.all[S.redir.by-1].ins.t]||'jump'}`,'sm hot');
   else if(A.has('ebr')){const m=S.redir?.early;o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,m?'mis':'')+T(528,top+fh+24,m?'decode found a wrong guess':'beq / bne checked in decode','sm hot')}
-  o+=W(`200,${top+40} 238,${top+40}`,A.has('fetch'))+W(`430,${top+fh/2} 468,${top+fh/2}`,S.dl.some(d=>d.ev[c]==='D'));
+  {const g=S.fGot,gs=!!(g.length&&g.at(-1).predT);
+   o+=W(`180,${top} 180,${b0+PCH+2}`,gs)+T(186,top-28,gs?'guess':'','sm hot');
+   o+=`<text x="20" y="${b0-14}" class="lb">PC</text>`+pcBox(20,b0,180)+W(`200,${b0+31} 238,${b0+31}`,A.has('fetch'));
+   o+=`<text x="240" y="${b0-14}" class="lb">L1 instruction cache</text>`+icBox(240,b0,420)+W(`400,${b0+ICH} 400,${top-2}`,A.has('fetch'))+T(392,top-22,A.has('fetch')?'instructions':'','sm hot','end')}
+  o+=W(`430,${top+fh/2} 468,${top+fh/2}`,S.dl.some(d=>d.ev[c]==='D'));
   // 3 rename & dispatch: a box under decode, with wires out to the reorder buffer, the register map and the operation bus
   const py=top+fh+48,rnL=S.all.filter(d=>d.ev[c]==='R'),rnN=Math.max(2,cf.w),rnB=py+rnN*22,yR=Math.min(py+12,robB-10),yM=rnB-10;
   o+=W(`640,${top+fh} 640,${py-2}`,rnL.length)+W(`520,${rnB} 520,${opY}`,any('op:'),false)+W(`120,${opY} ${G.at(-1).x+Math.round(G.at(-1).w*.2)},${opY}`,any('op:'),false);
@@ -251,7 +283,7 @@ function diagramH(){
   o+=`<text x="64" y="${rsY-8}" class="lb">Return address stack</text>`+rb.o;
   o+=`<text x="240" y="${py-10}" class="lb">Program</text>`+codeBox(240,py,232,opY-40-py);
   // 1 fetch, 2 decode
-  o+=ST(240,top-14,1,'Fetch')+T(430,top-14,S.done?'done':`PC ${hex(S.pc*4)}`,'sm','end');
+  o+=ST(240,top-14,1,'Fetch');
   o+=stack(240,top,190,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,ftag(d),!!d.wait])+dropRows(240,top,190,22);
   o+=ST(470,top-14,2,'Decode')+stack(470,top,190,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);
   // reorder buffer, 8 commit, register map, physical registers
@@ -289,10 +321,12 @@ function diagramV(){
   const c=S.cycle,cf=S.cfg,A=S.act,any=p=>[...A].some(a=>a.startsWith(p)),X=10,Wd=340,G=Gs(),nG=G.length,mi=nG-1;let y=22,o=DEFS;
   const head=(n,name,sub)=>{o+=ST(X,y,n,name)+(sub?T(X+Wd,y,sub,'sm','end'):'');y+=8};
   const down=(on,x=180,len=20)=>{o+=W(`${x},${y+2} ${x},${y+len}`,on);y+=len+14};
-  head(0,'Program',S.done?'done':`PC ${hex(S.pc*4)}`);o+=codeBox(X,y,Wd,6*18+6);y+=6*18+6+(P.prog.length>6?24:10);
+  head(0,'Program',S.done?'done':'');o+=codeBox(X,y,Wd,6*18+6);y+=6*18+6+(P.prog.length>6?24:10);
   head(0,'Branch predictor');const pb=predBox(X,y,Wd,3);o+=pb.o;y+=pb.h+26;
   head(0,'Branch target buffer',S.cfg.btb?`${S.st.btbHit} of ${S.st.btbLook} found`:'');const bb=btbBox(X,y,Wd);o+=bb.o;y+=bb.h+26;
-  head(0,'Return address stack');const rb=rasBox(X,y,Wd);o+=rb.o;y+=rb.h;down(A.has('fetch'));
+  head(0,'Return address stack');const rb=rasBox(X,y,Wd);o+=rb.o;y+=rb.h;down(!!(S.fGot.length&&S.fGot.at(-1).predT));
+  head(0,'PC','next instruction to fetch');o+=pcBox(X,y,Wd);y+=PCH;down(A.has('fetch'));
+  head(0,'L1 instruction cache');o+=icBox(X,y,Wd);y+=ICH;down(A.has('fetch'));
   head(1,'Fetch');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,ftag(d),!!d.wait])+dropRows(X,y,Wd,22);y+=Math.max(2,cf.w)*22;down(S.dl.some(d=>d.ev[c]==='D'));
   head(2,'Decode');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);y+=Math.max(2,cf.w)*22;
   const rnL=S.all.filter(d=>d.ev[c]==='R'),rnN=Math.max(2,cf.w);down(rnL.length,180,14);
@@ -309,7 +343,7 @@ function diagramV(){
   o+=W(`${cx(mi)+cw/2},${y} ${cx(mi)+cw/2},${y+18}`,A.has('mem')||A.has('store'));
   const k0=1,mx0=cx(k0),mw=X+Wd-mx0;let my=y+20;
   if(hasLS()){const QH=QHn(),fw=S.cacheEv.some(e=>e.k==='fwd');o+=lsqBox(mx0,my,mw,'S');o+=W(`${mx0+mw*.3},${my+QH} ${mx0+mw*.3},${my+QH+16}`,fw)+(fw?T(mx0+mw*.3+8,my+QH+13,'store → load','sm hot'):'')+W(`${mx0+mw*.75},${my+QH} ${mx0+mw*.75},${my+QH+18}`,A.has('store'),false);my+=QH+18;o+=lsqBox(mx0,my,mw,'L');o+=W(`${mx0+mw/2},${my+QH} ${mx0+mw/2},${my+QH+16}`,A.has('mem')||A.has('store'));my+=QH+18}
-  const cl=cacheLines(),mh=130;o+=`<rect class="bx" x="${mx0}" y="${my}" width="${mw}" height="${mh}"/>`+ST(mx0+8,my+17,6,'L1 cache','ut')+T(mx0+mw-8,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(mx0+8,my+36,mw-16);
+  const cl=cacheLines(),mh=130;o+=`<rect class="bx" x="${mx0}" y="${my}" width="${mw}" height="${mh}"/>`+ST(mx0+8,my+17,6,'L1 data cache','ut')+T(mx0+mw-8,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(mx0+8,my+36,mw-16);
   o+=`<line class="sep" x1="${mx0}" y1="${my+96}" x2="${mx0+mw}" y2="${my+96}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(mx0+6,my+111+i*14,tr(t,Math.floor((mw-12)/6.9)),'cev hot')).join(''):T(mx0+6,my+111,'no access','cev dim'));
   G.slice(0,k0).forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y} ${cx(i)+cw/2},${my+mh+16}`,A.has('cdb:'+g.g),false));
   y=my+mh+16;o+=W(`${X},${y} ${X+Wd},${y}`,A.has('cdb'),false)+W(`${mx0+mw/2},${my+mh} ${mx0+mw/2},${y}`,G.slice(k0).some(g=>A.has('cdb:'+g.g)),false);

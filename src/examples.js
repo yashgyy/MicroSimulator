@@ -195,7 +195,7 @@ done:
     lw   x3, 0(x1)      # bad address
     addi x4, x2, 1      # never commits
 `},
-{g:'Memory',name:'Load and store',cyc:9,tip:'The first load misses in the L1 cache and waits for main memory. The second load uses the same cache line. The store writes 42 to memory when it commits.',src:`# Read two numbers from memory, add them,
+{g:'Memory',name:'Load and store',cyc:9,tip:'The first load misses in the L1 data cache and waits for main memory. The second load uses the same cache line. The store writes 42 to memory when it commits.',src:`# Read two numbers from memory, add them,
 # and store the sum back.
 .data 0x100 20 22
     li   x1, 0x100      # address of the data
