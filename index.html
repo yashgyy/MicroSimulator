@@ -152,6 +152,14 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .hw p{margin:2px 0 0;font-size:14px;color:var(--mut)}
 #src{min-height:250px}
 @media(min-width:900px){.set{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.flow{list-style:none;margin:0;padding:0;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+.flow li{position:relative;background:var(--pan);border:1px solid var(--ln);border-radius:10px;padding:10px 12px}
+.flow li:not(:last-child)::after{content:"→";position:absolute;right:-11px;top:50%;transform:translateY(-50%);color:var(--acc);font-weight:700;background:var(--bg);line-height:1}
+.flow b{display:block;font-size:15px}.flow b i{font-style:normal;color:var(--acc)}
+.flow span{display:block;font-size:13.5px;color:var(--mut);margin-top:2px}
+.flown{margin-top:12px;color:var(--mut);max-width:none}
+@media(max-width:620px){.flow li:not(:last-child)::after{content:none}}
+.ref{font-size:15px;font-weight:600;margin-left:12px;color:var(--acc);white-space:nowrap}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
 .legend i{display:inline-block;vertical-align:middle;margin-right:6px}
 .under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
@@ -212,10 +220,10 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
 
 <section class="band" style="padding-top:0"><div class="wrap bot">
   <div>
-    <h2>Program</h2>
+    <h2>Program <a class="ref" href="isa.html">Instruction reference →</a></h2>
     <textarea id="src" spellcheck="false" aria-label="Assembly program"></textarea>
     <ul class="err" id="err"></ul>
-    <p class="isa" style="margin-top:12px">Registers <code>x0</code>–<code>x15</code> (<code>x0</code> is always 0). Instructions: <code>add sub and or xor slt sll mul div</code> <code>rd, rs1, rs2</code> · <code>addi slli</code> <code>rd, rs1, imm</code> · <code>li rd, imm</code> · <code>lw rd, off(rs1)</code> · <code>sw rs2, off(rs1)</code> · <code>beq bne blt bge rs1, rs2, label</code> · <code>j label</code> · <code>call label</code> (jumps and saves the return address in <code>x1</code>) · <code>ret</code> (jumps back to <code>x1</code>). Put words in memory with <code>.data 0x100 5 6 7</code>. Comments start with <code>#</code>. Divide by zero, or a load or store to an address that isn't a multiple of 4 (or past 0xffff), raises an exception. Add a <code>handler:</code> label to catch it. The cycles each instruction takes are in the <a href="#lat">latency table</a>. Two integer units share the integer reservation stations. The L1 cache has 4 sets of 2 ways with 16-byte lines.</p>
+    <p class="isa" style="margin-top:12px">Registers <code>x0</code>–<code>x15</code> (<code>x0</code> is always 0). Instructions: <code>add sub and or xor slt sll mul div</code> <code>rd, rs1, rs2</code> · <code>addi slli</code> <code>rd, rs1, imm</code> · <code>li rd, imm</code> · <code>lw rd, off(rs1)</code> · <code>sw rs2, off(rs1)</code> · <code>beq bne blt bge rs1, rs2, label</code> · <code>j label</code> · <code>call label</code> (jumps and saves the return address in <code>x1</code>) · <code>ret</code> (jumps back to <code>x1</code>). Put words in memory with <code>.data 0x100 5 6 7</code>. Comments start with <code>#</code>. Every instruction is explained in the <a href="isa.html">instruction reference</a>. Divide by zero, or a load or store to an address that isn't a multiple of 4 (or past 0xffff), raises an exception. Add a <code>handler:</code> label to catch it. The cycles each instruction takes are in the <a href="#lat">latency table</a>. Two integer units share the integer reservation stations. The L1 cache has 4 sets of 2 ways with 16-byte lines.</p>
   </div>
   <div>
     <h2>Core settings</h2>
@@ -296,6 +304,21 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
   <h2>Same program, other cores</h2>
   <p class="lead" style="font-size:16px">How long this program takes on the core above, and on a few variations of it. Fewer cycles is better.</p>
   <div class="bars" id="bars"></div>
+</div></section>
+
+<section class="band" style="padding-top:0" id="flow"><div class="wrap">
+  <h2>How an instruction moves through the core</h2>
+  <ol class="flow">
+    <li><b><i>1</i> Fetch</b><span>Read the next instructions, guessing which way branches go.</span></li>
+    <li><b><i>2</i> Decode</b><span>Work out what each one does.</span></li>
+    <li><b><i>3</i> Rename</b><span>Give its result a fresh register and a place in the queue.</span></li>
+    <li><b><i>4</i> Issue</b><span>Wait until its inputs are ready, then start.</span></li>
+    <li><b><i>5</i> Execute</b><span>Do the work in a unit: add, multiply, load…</span></li>
+    <li><b><i>6</i> Memory</b><span>Loads and stores read or write the cache.</span></li>
+    <li><b><i>7</i> Write back</b><span>Send the result to everyone waiting for it.</span></li>
+    <li><b><i>8</i> Commit</b><span>Make the result permanent, oldest first.</span></li>
+  </ol>
+  <p class="flown">Steps 1–3 and 8 go in program order. Steps 4–7 can happen out of order, so a later instruction can finish first. If a guess turns out wrong, everything after it is thrown away and fetch starts again from the right place.</p>
 </div></section>
 
 <section class="band" style="padding-top:0" id="hw"><div class="wrap">

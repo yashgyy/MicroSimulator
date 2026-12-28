@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instruction reference · Inside an out-of-order processor</title>
+<meta name="description" content="The small RISC-V-style assembly language used by the out-of-order processor simulator: registers, instructions, memory and exceptions.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f3f1,#151413);--ink:light-dark(#141210,#ede9e3);--pan:light-dark(#fff,#1e1c1b);--ln:light-dark(#cfc9c0,#3d3834);--mut:light-dark(#5f5850,#a69d92);--acc:light-dark(#c8371e,#ef6447);--soft:light-dark(#ece8e2,#2a2725)}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,16px)}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.1;margin:8px 0 10px}
+h2{font-size:24px;margin:40px 0 10px}
+p{margin:0 0 12px;max-width:72ch}
+.lead{color:var(--mut);font-size:17px}
+a{color:var(--acc)}
+.back{display:inline-block;font-weight:600;text-decoration:none;padding:10px 0;min-height:44px}
+.back:hover{text-decoration:underline}
+code,pre,td.s{font-family:"JetBrains Mono",monospace;font-size:14px}
+pre{background:var(--pan);border:1px solid var(--ln);border-radius:10px;padding:14px 16px;overflow-x:auto;line-height:1.6;margin:0 0 12px}
+.tw{overflow-x:auto;background:var(--pan);border:1px solid var(--ln);border-radius:12px;margin:0 0 12px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 14px;border-bottom:1px solid var(--ln);vertical-align:top}
+tbody tr:last-child td{border-bottom:0}
+th{font-size:13px;color:var(--mut);font-weight:600}
+td.s{white-space:nowrap}
+td.n{font:700 15px "JetBrains Mono",monospace;color:var(--acc);text-align:right;white-space:nowrap}
+tr.g td{background:var(--soft);font-weight:600;font-size:14px;padding:6px 14px}
+ul{padding-left:20px;margin:0 0 12px}
+li{margin:4px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<a class="back" href="index.html">← Back to the simulator</a>
+<h1>Instruction reference</h1>
+<p class="lead">The simulator runs a small assembly language modelled on RISC-V. Here is every instruction it understands, what it does, and how long it takes.</p>
+
+<h2>A first program</h2>
+<pre>    li   x1, 2          # x1 = 2
+    li   x2, 3          # x2 = 3
+    add  x3, x1, x2     # x3 = x1 + x2 = 5</pre>
+<ul>
+  <li>One instruction per line: the name, then its operands separated by commas.</li>
+  <li>A comment starts with <code>#</code> and runs to the end of the line.</li>
+  <li>A label is a name followed by a colon, like <code>loop:</code>. Branches, jumps and calls go to labels.</li>
+  <li>Numbers can be decimal (<code>42</code>, <code>-1</code>) or hex (<code>0x100</code>).</li>
+</ul>
+
+<h2>Registers</h2>
+<ul>
+  <li>There are 16 registers, <code>x0</code> to <code>x15</code>, each holding a 32-bit whole number. <code>zero</code> is another name for <code>x0</code>.</li>
+  <li><code>x0</code> is always 0. Writing to it does nothing.</li>
+  <li><code>call</code> puts the return address in <code>x1</code>, and <code>ret</code> jumps to the address in <code>x1</code>. Any other register can be used freely.</li>
+  <li>Arithmetic wraps around at 32 bits, as in hardware.</li>
+</ul>
+
+<h2>Instructions</h2>
+<p>In the table, <code>rd</code> is the register that gets the result, <code>rs1</code> and <code>rs2</code> are the registers read, and <code>imm</code> is a number written in the instruction. Latency is the number of cycles in the execution unit.</p>
+<div class="tw"><table>
+  <thead><tr><th>Instruction</th><th>What it does</th><th>Example</th><th>Latency</th></tr></thead>
+  <tbody>
+    <tr class="g"><td colspan="4">Arithmetic and logic</td></tr>
+    <tr><td class="s">add rd, rs1, rs2</td><td>rd = rs1 + rs2</td><td class="s">add x3, x1, x2</td><td class="n">1</td></tr>
+    <tr><td class="s">sub rd, rs1, rs2</td><td>rd = rs1 − rs2</td><td class="s">sub x3, x1, x2</td><td class="n">1</td></tr>
+    <tr><td class="s">and rd, rs1, rs2</td><td>rd = the bits set in both</td><td class="s">and x3, x1, x2</td><td class="n">1</td></tr>
+    <tr><td class="s">or rd, rs1, rs2</td><td>rd = the bits set in either</td><td class="s">or x3, x1, x2</td><td class="n">1</td></tr>
+    <tr><td class="s">xor rd, rs1, rs2</td><td>rd = the bits set in exactly one</td><td class="s">xor x3, x1, x2</td><td class="n">1</td></tr>
+    <tr><td class="s">slt rd, rs1, rs2</td><td>rd = 1 if rs1 &lt; rs2, otherwise 0</td><td class="s">slt x3, x1, x2</td><td class="n">1</td></tr>
+    <tr><td class="s">sll rd, rs1, rs2</td><td>rd = rs1 shifted left by rs2 bits (0 to 31)</td><td class="s">sll x3, x1, x2</td><td class="n">1</td></tr>
+    <tr><td class="s">addi rd, rs1, imm</td><td>rd = rs1 + imm</td><td class="s">addi x2, x2, -1</td><td class="n">1</td></tr>
+    <tr><td class="s">slli rd, rs1, imm</td><td>rd = rs1 shifted left by imm bits</td><td class="s">slli x3, x1, 2</td><td class="n">1</td></tr>
+    <tr><td class="s">li rd, imm</td><td>rd = imm</td><td class="s">li x1, 0x100</td><td class="n">1</td></tr>
+    <tr class="g"><td colspan="4">Multiply and divide</td></tr>
+    <tr><td class="s">mul rd, rs1, rs2</td><td>rd = rs1 × rs2. Pipelined: a new one can start every cycle.</td><td class="s">mul x3, x1, x2</td><td class="n">3</td></tr>
+    <tr><td class="s">div rd, rs1, rs2</td><td>rd = rs1 ÷ rs2, rounded towards zero. Not pipelined: one at a time. Dividing by zero raises an exception.</td><td class="s">div x3, x1, x2</td><td class="n">8</td></tr>
+    <tr class="g"><td colspan="4">Memory</td></tr>
+    <tr><td class="s">lw rd, imm(rs1)</td><td>rd = the word at address rs1 + imm</td><td class="s">lw x2, 4(x1)</td><td class="n">3 on a hit</td></tr>
+    <tr><td class="s">sw rs2, imm(rs1)</td><td>The word at address rs1 + imm = rs2. Memory changes when the store commits.</td><td class="s">sw x2, 0(x1)</td><td class="n">1</td></tr>
+    <tr class="g"><td colspan="4">Branches and jumps</td></tr>
+    <tr><td class="s">beq rs1, rs2, label</td><td>Go to label if rs1 = rs2</td><td class="s">beq x1, x2, done</td><td class="n">1</td></tr>
+    <tr><td class="s">bne rs1, rs2, label</td><td>Go to label if rs1 ≠ rs2</td><td class="s">bne x2, x0, loop</td><td class="n">1</td></tr>
+    <tr><td class="s">blt rs1, rs2, label</td><td>Go to label if rs1 &lt; rs2</td><td class="s">blt x1, x2, less</td><td class="n">1</td></tr>
+    <tr><td class="s">bge rs1, rs2, label</td><td>Go to label if rs1 ≥ rs2</td><td class="s">bge x1, x2, more</td><td class="n">1</td></tr>
+    <tr><td class="s">j label</td><td>Always go to label</td><td class="s">j done</td><td class="n">1</td></tr>
+    <tr class="g"><td colspan="4">Functions</td></tr>
+    <tr><td class="s">call label</td><td>x1 = the address of the next instruction, then go to label</td><td class="s">call square</td><td class="n">1</td></tr>
+    <tr><td class="s">ret</td><td>Go to the address in x1</td><td class="s">ret</td><td class="n">1</td></tr>
+  </tbody>
+</table></div>
+<p>Comparisons treat values as signed: −1 is less than 0.</p>
+
+<h2>Memory</h2>
+<ul>
+  <li>Memory holds 32-bit words at byte addresses from <code>0x0000</code> to <code>0xfffc</code>. Each word is 4 bytes, so a word's address must be a multiple of 4.</li>
+  <li>Memory starts as all zeros. Put values in it with <code>.data</code>, followed by the first address and then the words: <code>.data 0x100 5 6 7</code> puts 5 at 0x100, 6 at 0x104 and 7 at 0x108.</li>
+  <li>A load takes 1 cycle to work out the address, plus 2 cycles on an L1 cache hit or the miss penalty on a miss. A load straight after a store to the same address takes the value from the store in 2 cycles.</li>
+  <li>The cache has 4 sets of 2 lines, each line 16 bytes (4 words). The set is chosen by address: 0x100–0x10f goes in set 0, 0x110–0x11f in set 1, and so on, starting again at set 0 every 0x40 bytes.</li>
+</ul>
+
+<h2>Functions</h2>
+<pre>    li   x10, 7         # pass 7 in x10
+    call square         # x1 = return address; go to square
+    addi x11, x10, 0    # back here: x11 = 49
+    j    done
+square:
+    mul  x10, x10, x10  # x10 = 7 * 7
+    ret                 # go back to the address in x1
+done:</pre>
+<p>A function that calls another must save <code>x1</code> first, or the second call overwrites it. Keep a stack pointer in a register and store <code>x1</code> in memory, as the "Nested calls" example does.</p>
+
+<h2>Exceptions</h2>
+<ul>
+  <li>Dividing by zero, or a load or store to an address that is not a multiple of 4 or is past 0xffff, raises an exception.</li>
+  <li>The exception is only taken when the instruction reaches commit, so every older instruction has finished and nothing younger has changed anything.</li>
+  <li>If the program has a label called <code>handler:</code>, it continues there. Otherwise it stops.</li>
+</ul>
+
+<h2>Mistakes the editor catches</h2>
+<p>The editor checks each line as you type and lists any problem under it, with its line number: an unknown instruction, the wrong number of operands, a register that doesn't exist, a label that isn't defined, or a number it can't read.</p>
+
+<p style="margin-top:32px"><a class="back" href="index.html">← Back to the simulator</a></p>
+</div>
+</body>
+</html>
