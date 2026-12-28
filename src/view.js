@@ -107,18 +107,20 @@ function unitBox(g,x,y,w,h,c,short){
 }
 /* commit: what the instructions retiring this cycle made permanent, then what the oldest one left is waiting for */
 const CMH=50;
-function headWhy(c){
-  const d=S.rob[0];if(!d)return S.done?'all done':'nothing to commit';
-  const w=d.st==='WB'?(d.exc?`finished with an error (${d.exc}): taken when it commits`:'commits next cycle'):d.st==='EX'?`done in cycle ${d.doneAt}`:isWait(d,c)&&d.src?.some(s=>!ready(s,c))?'waiting for inputs':'waiting to start';
-  return `next: #${d.id} ${d.ins.op} · ${w}`;
-}
 function commitBox(x,y,w){
   const c=S.cycle,cm=S.cm||[],n=Math.floor((w-16)/7.2);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${CMH}"/>`;
   const eff=(d,long)=>{const I=d.ins,r=d.pd!=null?`x${I.rd} = ${d.val}`:I.t==='S'?`${hex(d.addr)} = ${d.sval}`:'';return long?`#${d.id} ${I.op}${r?' → '+r:' ✓'}${d.old?`, frees p${d.old}`:I.t==='S'?' in memory':''}`:`#${d.id} ${r||I.op+' ✓'}`};
   if(S.excNow){const d=S.excNow.d;o+=`<g class="rw on" data-id="${d.id}" data-k="p"><rect x="${x+2}" y="${y+2}" width="${w-4}" height="24"/>${T(x+8,y+18.5,tr(`⚠ #${d.id} ${d.ins.op}: ${d.exc}`,n))}</g>`}
   else if(cm.length){const cw=(w-4)/cm.length,m=Math.floor((cw-10)/7.2);cm.forEach((d,i)=>o+=chip(d,x+2+i*cw,y+2,cw-2,24,tr(eff(d,cm.length===1),m)))}
   else o+=T(x+10,y+18.5,'nothing commits this cycle','dim');
-  o+=T(x+10,y+42,tr(headWhy(c),Math.floor((w-16)/6.3)),S.rob[0]&&!cm.length?'sm hot':'sm');
+  // the instructions committed so far, oldest on the left: always in program order
+  const done=S.all.filter(d=>d.st==='C').sort((a,b)=>a.cAt-b.cAt||a.id-b.id),now=new Set(cm.map(d=>d.id));
+  if(!done.length)o+=T(x+10,y+42,'committed so far: none yet','sm');
+  else{let cx=x+w-6;const out=[];let k=done.length;
+    const lab='committed:',lw=lab.length*6.1+8;
+    while(k>0){const d=done[k-1],t='#'+d.id,cw=t.length*6.4+8,more=k-1?(`+${k-1} `).length*6.1+4:0;if(cx-cw-more<x+10+lw)break;cx-=cw;out.push([d,t,cx,cw]);cx-=2;k--}
+    o+=T(x+10,y+42,lab,'sm');if(k)o+=T(cx-2,y+42,`+${k}`,'sm','end');
+    for(const[d,t,px,cw]of out)o+=`<g class="rw${now.has(d.id)?' on':''}" data-id="${d.id}" data-k="p" style="--h:${hue(d.id)}"><title>#${d.id} ${esc(d.ins.text)}: committed in cycle ${d.cAt}</title><rect x="${px}" y="${y+31}" width="${cw}" height="15" rx="3"/>${T(px+4,y+42,t,'ck')}</g>`}
   return o;
 }
 function memRows(x,y,w){
