@@ -1349,7 +1349,7 @@ function predBox(x,y,w,max){
   else{const n=Math.min(max,brs.length);h=24+n*22+24;o+=T(x+10,y+16,'branch','sm')+T(x+w-10,y+16,'next guess','sm','end');
     brs.slice(0,n).forEach((I,i)=>{const v=S.pred[I.pc&15],yy=y+22+i*22,hot=S.predPc===I.pc||S.updPc===I.pc;
       if(hot)o+=`<rect class="hl" x="${x+2}" y="${yy}" width="${w-4}" height="20"/>`;
-      o+=T(x+8,yy+15,`${hex(I.pc*4)} ${I.op}`)+T(x+w-8,yy+15,`${v>=2?'taken':'not tkn'} ${'▮'.repeat(v)}${'▯'.repeat(3-v)}`,'r','end')})}
+      o+=T(x+8,yy+15,`${hex(I.pc*4)} ${I.op}`)+T(x+w-8,yy+15,`${v>=2?'taken':w<175?'not':'not tkn'} ${'▮'.repeat(v)}${'▯'.repeat(3-v)}`,'r','end')})}
   o+=T(x+10,y+h-8,`${S.st.mis} of ${S.st.br} guesses wrong`,'sm');
   return {o:`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+o,h};
 }
@@ -1526,7 +1526,7 @@ function diagramH(){
   else if(A.has('ebr')){const m=S.redir?.early;o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,m?'mis':'')+T(528,top+fh+24,m?'decode found a wrong guess':'beq / bne checked in decode','sm hot')}
   {const g=S.fGot,gs=!!(g.length&&g.at(-1).predT);
    o+=W(`180,${top} 180,${b0+PCH+2}`,gs)+T(186,top-28,gs?'guess':'','sm hot');
-   o+=`<text x="20" y="${b0-14}" class="lb">PC</text>`+pcBox(20,b0,180)+W(`200,${b0+31} 238,${b0+31}`,A.has('fetch'));
+   o+=`<text x="40" y="${b0-14}" class="lb">PC</text>`+pcBox(40,b0,160)+W(`200,${b0+31} 238,${b0+31}`,A.has('fetch'));
    o+=`<text x="240" y="${b0-14}" class="lb">L1 instruction cache</text>`+icBox(240,b0,420)+W(`400,${b0+ICH} 400,${top-2}`,A.has('fetch'))+T(392,top-22,A.has('fetch')?'instructions':'','sm hot','end')}
   o+=W(`430,${top+fh/2} 468,${top+fh/2}`,S.dl.some(d=>d.ev[c]==='D'));
   // 3 rename & dispatch: a box under decode, with wires out to the reorder buffer, the register map and the operation bus
@@ -1553,7 +1553,7 @@ function diagramH(){
   o+=T(868,regY-12,'commit map','sm')+T(868,prfY-12,'look up','sm');
   o+=`<text class="sm" text-anchor="middle" transform="translate(999 ${(comY+rsTop)/2+40}) rotate(90)">store data</text>`;
   // branch predictor, program
-  o+=`<text x="20" y="${top-14}" class="lb">Branch predictor</text>`+predBox(20,top,180,4).o;
+  o+=`<text x="40" y="${top-14}" class="lb">Branch predictor</text>`+predBox(40,top,160,4).o;
   o+=`<text x="64" y="${top+176}" class="lb">Branch target buffer</text>`+bb.o;
   o+=`<text x="64" y="${rsY-8}" class="lb">Return address stack</text>`+rb.o;
   o+=`<text x="240" y="${py-10}" class="lb">Program</text>`+codeBox(240,py,232,opY-40-py);
