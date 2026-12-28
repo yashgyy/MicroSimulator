@@ -9,7 +9,7 @@ function rebuild(keep){
   const p=parse($('src').value);
   $('err').innerHTML=p.errs.map(e=>`<li>${esc(e)}</li>`).join('');
   if(p.errs.length){stop();return}
-  P=p;readCfg();
+  P=p;readCfg();$('lmp').textContent=cfg.miss;$('lmiss').textContent=1+cfg.miss;
   const fin=runAll(P,cfg);total=fin.cycle;capped=!fin.done;
   const alt=[['This core',cfg,1],[cfg.eb?'Same, but beq / bne checked in execute':'Same, but beq / bne checked in decode',{...cfg,eb:cfg.eb?0:1}],['Same, but in-order issue',{...cfg,ooo:0}],['1-wide, in-order',{...cfg,ooo:0,w:1}]];
   const res=alt.map(([n,c,me])=>{const r=me?fin:runAll(P,c);return{n,me,cy:r.cycle,ipc:r.cycle?r.st.commit/r.cycle:0,done:r.done}});

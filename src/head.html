@@ -129,6 +129,16 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .sb[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #play.on{background:var(--ink);color:var(--bg)}
 @media(max-width:600px){.spl{display:none}.pb .grow{display:none}.pbh{display:none}}
+.ltw{overflow-x:auto;background:var(--pan);border:1px solid var(--ln);border-radius:12px}
+.lt{border-collapse:collapse;width:100%;font-size:15px}
+.lt th,.lt td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--ln);vertical-align:top}
+.lt tbody tr:last-child td{border-bottom:0}
+.lt th{font-size:13px;color:var(--mut);font-weight:600}
+.lt td:first-child,.lt td:nth-child(2){white-space:nowrap}
+.lt td.n{font:700 18px "JetBrains Mono",monospace;color:var(--acc);text-align:right;width:1%}
+.lt th:nth-child(3){text-align:right}
+.lt code{font-size:13.5px}
+@media(max-width:640px){.lt td:first-child,.lt td:nth-child(2){white-space:normal}.lt th,.lt td{padding:8px 10px}}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
 .legend i{display:inline-block;vertical-align:middle;margin-right:6px}
 .under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
@@ -221,6 +231,24 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
   <div class="tw" id="tw"></div>
 </div></section>
 
+<section class="band" style="padding-top:0" id="lat"><div class="wrap">
+  <h2>Instruction latencies</h2>
+  <p class="lead" style="font-size:16px">Latency is the number of cycles an instruction spends in its execution unit. A dependent instruction can issue in the very next cycle, so a chain of adds runs one per cycle. On top of this, every instruction spends at least a cycle each in fetch, decode, rename, issue, write back and commit.</p>
+  <div class="ltw"><table class="lt">
+    <thead><tr><th>Instructions</th><th>Unit</th><th>Latency</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><code>add sub and or xor slt sll</code><br><code>addi slli li</code></td><td>Integer ALU (×2)</td><td class="n">1</td><td>Two can run each cycle, one in each integer unit.</td></tr>
+      <tr><td><code>beq bne blt bge j</code></td><td>Integer ALU</td><td class="n">1</td><td>A wrong guess is found at write back and fetch is redirected. With “Check beq / bne in: Decode”, <code>beq</code> and <code>bne</code> are checked in decode when both values are already known.</td></tr>
+      <tr><td><code>mul</code></td><td>Multiply / divide</td><td class="n">3</td><td>Pipelined: a new <code>mul</code> can start every cycle.</td></tr>
+      <tr><td><code>div</code></td><td>Multiply / divide</td><td class="n">8</td><td><b>Not pipelined</b>: the unit is busy for all 8 cycles, so the next <code>mul</code> or <code>div</code> waits. Dividing by zero raises an exception.</td></tr>
+      <tr><td><code>lw</code>, L1 hit</td><td>Load / store</td><td class="n">3</td><td>1 cycle to compute the address, 2 to read the cache.</td></tr>
+      <tr><td><code>lw</code>, L1 miss</td><td>Load / store</td><td class="n" id="lmiss">13</td><td>1 for the address plus the miss penalty, now <b id="lmp">12</b> cycles (set it under Core settings). If an earlier miss is already fetching the same line, the load waits only for the time left.</td></tr>
+      <tr><td><code>lw</code>, forwarded</td><td>Load / store</td><td class="n">2</td><td>An older <code>sw</code> to the same address hands over its value directly, with no cache access.</td></tr>
+      <tr><td><code>sw</code></td><td>Load / store</td><td class="n">1</td><td>Only computes the address. The value is written to the cache and memory when the store commits.</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
 <section class="band"><div class="wrap bot">
   <div>
     <h2>Program</h2>
@@ -242,7 +270,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     </div>
     <h2>Same program, other cores</h2>
     <div class="bars" id="bars"></div>
-    <p class="isa" style="margin-top:14px">Divide by zero, or a load or store to an address that isn't a multiple of 4 (or past 0xffff), raises an exception. Add a <code>handler:</code> label to catch it. Fixed latencies: ALU 1 cycle, multiply 3, divide 8 (not pipelined), load 1 for the address plus 2 on an L1 hit. Two integer units share the integer reservation stations. The L1 cache has 4 sets of 2 ways with 16-byte lines.</p>
+    <p class="isa" style="margin-top:14px">Divide by zero, or a load or store to an address that isn't a multiple of 4 (or past 0xffff), raises an exception. Add a <code>handler:</code> label to catch it. The cycles each instruction takes are in the <a href="#lat">latency table</a>. Two integer units share the integer reservation stations. The L1 cache has 4 sets of 2 ways with 16-byte lines.</p>
   </div>
 </div></section>
 
