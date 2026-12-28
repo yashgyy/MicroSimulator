@@ -105,11 +105,20 @@ function unitBox(g,x,y,w,h,c,short){
   if(ops.length>n)o+=T(x+w-6,y+18,`+${ops.length-n}`,'sm','end');
   return o;
 }
+/* commit: what the instructions retiring this cycle made permanent, then what the oldest one left is waiting for */
+const CMH=50;
+function headWhy(c){
+  const d=S.rob[0];if(!d)return S.done?'all done':'nothing to commit';
+  const w=d.st==='WB'?(d.exc?`finished with an error (${d.exc}): taken when it commits`:'commits next cycle'):d.st==='EX'?`done in cycle ${d.doneAt}`:isWait(d,c)&&d.src?.some(s=>!ready(s,c))?'waiting for inputs':'waiting to start';
+  return `next: #${d.id} ${d.ins.op} · ${w}`;
+}
 function commitBox(x,y,w){
-  const cm=S.cm||[];let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="30"/>`;
-  if(S.excNow){const d=S.excNow.d;o+=`<g class="rw on" data-id="${d.id}" data-k="p"><rect x="${x+2}" y="${y+2}" width="${w-4}" height="26"/>${T(x+8,y+19.5,tr(`⚠ #${d.id} ${d.ins.op}: ${d.exc}`,Math.floor((w-16)/7.2)))}</g>`}
-  else if(cm.length){const cw=(w-4)/Math.max(cm.length,2);cm.forEach((d,i)=>o+=chip(d,x+2+i*cw,y+2,cw-2,26,`#${d.id} ${d.ins.op} ✓`))}
-  else o+=T(x+10,y+19.5,S.rob.length?tr(`waiting for #${S.rob[0].id} ${S.rob[0].ins.op}`,Math.floor((w-20)/7.2)):'—','dim');
+  const c=S.cycle,cm=S.cm||[],n=Math.floor((w-16)/7.2);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${CMH}"/>`;
+  const eff=(d,long)=>{const I=d.ins,r=d.pd!=null?`x${I.rd} = ${d.val}`:I.t==='S'?`${hex(d.addr)} = ${d.sval}`:'';return long?`#${d.id} ${I.op}${r?' → '+r:' ✓'}${d.old?`, frees p${d.old}`:I.t==='S'?' in memory':''}`:`#${d.id} ${r||I.op+' ✓'}`};
+  if(S.excNow){const d=S.excNow.d;o+=`<g class="rw on" data-id="${d.id}" data-k="p"><rect x="${x+2}" y="${y+2}" width="${w-4}" height="24"/>${T(x+8,y+18.5,tr(`⚠ #${d.id} ${d.ins.op}: ${d.exc}`,n))}</g>`}
+  else if(cm.length){const cw=(w-4)/cm.length,m=Math.floor((cw-10)/7.2);cm.forEach((d,i)=>o+=chip(d,x+2+i*cw,y+2,cw-2,24,tr(eff(d,cm.length===1),m)))}
+  else o+=T(x+10,y+18.5,'nothing commits this cycle','dim');
+  o+=T(x+10,y+42,tr(headWhy(c),Math.floor((w-16)/6.3)),S.rob[0]&&!cm.length?'sm hot':'sm');
   return o;
 }
 function memRows(x,y,w){
@@ -167,7 +176,7 @@ function diagramH(){
   const c=S.cycle,cf=S.cfg,A=S.act,any=p=>[...A].some(a=>a.startsWith(p));
   const rh=17,top=62,fh=Math.max(2,cf.w)*22;
   const cols=cf.rob<=8?1:cf.rob<=16?2:4,per=Math.ceil(cf.rob/cols),rrh=Math.min(18,148/per),rw=240/cols,robB=top+per*rrh;
-  const comY=Math.max(robB,top+fh)+34,regY=Math.max(comY+64,top+fh+48+Math.max(2,cf.w)*22+44),prfY=regY+64+34,prfB=prfY+Math.ceil(cf.prf/8)*17;
+  const comY=Math.max(robB,top+fh)+34,regY=Math.max(comY+CMH+34,top+fh+48+Math.max(2,cf.w)*22+44),prfY=regY+64+34,prfB=prfY+Math.ceil(cf.prf/8)*17;
   const bb=btbBox(64,top+184,166),rsY=top+184+bb.h+32,rb=rasBox(64,rsY,166);
   const opY=Math.max(prfB+40,rsY+rb.h+36),opnY=opY+16,cfY=opY+32,rsTop=opY+54,rsH=cf.iq*rh,uTop=rsTop+rsH+38,uH=52,cdbY=uTop+uH+30;
   const cdb=A.has('cdb'),mis=A.has('mis')&&!S.redir?.early,exc=A.has('exc');
@@ -185,7 +194,7 @@ function diagramH(){
   o+=W(`640,${top+fh} 640,${py-2}`,rnL.length)+W(`520,${rnB} 520,${opY}`,any('op:'),false)+W(`120,${opY} 600,${opY}`,any('op:'),false);
   o+=W(`690,${yR===py+12?yR:py+12} 712,${yR===py+12?yR:py+12} 712,${yR} 738,${yR}`,rnL.length)+W(`690,${yM} 726,${yM} 726,${yM<regY?regY-2:regY+62}`,rnL.some(d=>d.pd!=null));
   o+=W(`840,${prfB} 840,${opnY}`,any('opnd:'),false)+W(`170,${opnY} 840,${opnY}`,any('opnd:'),false);
-  o+=W(`860,${robB} 860,${comY-2}`,A.has('commit')||A.has('store')||exc)+W(`860,${comY+30} 860,${regY-2}`,A.has('commit'))+W(`860,${regY+64} 860,${prfY-2}`,any('op:'));
+  o+=W(`860,${robB} 860,${comY-2}`,A.has('commit')||A.has('store')||exc)+W(`860,${comY+CMH} 860,${regY-2}`,A.has('commit'))+W(`860,${regY+64} 860,${prfY-2}`,any('op:'));
   o+=W(`980,${comY+15} 992,${comY+15} 992,${rsTop+16} 982,${rsTop+16}`,A.has('store'));
   for(const g of G){const m=g.x+g.w-20;
     o+=W(`${g.x+40},${opY} ${g.x+40},${rsTop-2}`,A.has('op:'+g.g))+W(`${g.x+90},${opnY} ${g.x+90},${rsTop-2}`,A.has('opnd:'+g.g))+W(`${g.x+150},${cfY} ${g.x+150},${rsTop-2}`,cdb);
@@ -212,6 +221,7 @@ function diagramH(){
   // reorder buffer, 8 commit, register map, physical registers
   o+=`<text x="740" y="${top-14}" class="lb">Reorder buffer <tspan class="sm">${S.rob.length} of ${cf.rob}</tspan></text>`;
   for(let k=0;k<cols;k++)o+=stack(740+k*rw,top,rw,per,rrh,S.rob.slice(k*per,(k+1)*per),robFmt(cols,c),'rob');
+  if(S.rob.length)o+=`<text x="736" y="${top+Math.min(rrh,18)/2+4}" class="sm hot" text-anchor="end"><title>The oldest instruction: the only one that can commit next</title>oldest ▶</text>`;
   o+=ST(740,comY-8,8,'Commit')+commitBox(740,comY,240);
   o+=`<text x="692" y="${regY+18}" class="lb" text-anchor="end">Register map</text>`+T(692,regY+34,'x → physical','sm','end')+regMap(700,regY,280,5);
   o+=`<text x="692" y="${prfY+14}" class="lb" text-anchor="end">Physical registers</text>`+T(692,prfY+30,`${S.free.length} of ${cf.prf} free`,'sm','end')+prfBox(700,prfY,280);
@@ -263,8 +273,8 @@ function diagramV(){
   y=my+mh+16;o+=W(`${X},${y} ${X+Wd},${y}`,A.has('cdb'),false)+W(`${cx(1)+cw/2},${my+mh} ${cx(1)+cw/2},${y}`,A.has('cdb:mul')||A.has('cdb:mem'),false);
   y+=20;o+=ST(X,y,7,'Write back · common data bus');y+=4;down(A.has('cdb'),180,16);
   const cols=cf.rob<=8?1:cf.rob<=16?2:4,per=Math.ceil(cf.rob/cols),rw=Wd/cols;
-  head(0,'Reorder buffer',`${S.rob.length} of ${cf.rob}`);for(let k=0;k<cols;k++)o+=stack(X+k*rw,y,rw,per,18,S.rob.slice(k*per,(k+1)*per),robFmt(cols,c),'rob');y+=per*18;down(A.has('commit')||A.has('exc'));
-  head(8,'Commit');o+=commitBox(X,y,Wd);y+=30;down(A.has('commit'));
+  head(0,'Reorder buffer',`oldest first · ${S.rob.length} of ${cf.rob}`);for(let k=0;k<cols;k++)o+=stack(X+k*rw,y,rw,per,18,S.rob.slice(k*per,(k+1)*per),robFmt(cols,c),'rob');y+=per*18;down(A.has('commit')||A.has('exc'));
+  head(8,'Commit');o+=commitBox(X,y,Wd);y+=CMH;down(A.has('commit'));
   head(0,'Register map','x → physical');o+=regMap(X,y,Wd,5);y+=64+26;
   head(0,'Physical registers',`${S.free.length} of ${cf.prf} free`);o+=prfBox(X,y,Wd);y+=Math.ceil(cf.prf/8)*17+12;
   return {o,w:360,h:y};
