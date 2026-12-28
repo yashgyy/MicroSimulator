@@ -11,6 +11,7 @@ const WANT = { // stage-note text an example must produce at some cycle
   'Divide by zero, with a handler': /raised an exception/, 'Bad memory address': /raised an exception/,
   'Store, then load (forwarding)': /took the value from store/, 'Branch misprediction': /guessed wrong/,
   'Equality branch checked in decode': /decode checks the branch/,
+  'Unconditional jump': /decode sees that it is a jump/, 'Branch target buffer learns a jump': /is in the branch target buffer, so fetch continues/,
 };
 (async () => {
   const b = await chromium.launch(), pg = await b.newPage({ viewport: { width: 1300, height: 900 } });

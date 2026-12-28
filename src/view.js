@@ -1,7 +1,7 @@
 /* ---------- page ---------- */
-let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,bp:'2bit',miss:12},S=null,total=0,sel=null,hov=null,timer=null,exIdx=0,capped=false,anim=false,vert=false;
-const CFG=['w','rob','iq','prf','ooo','eb','miss'];
-const DEF={w:'2',rob:'16',iq:'3',prf:'32',ooo:'1',eb:'0',bp:'2bit',miss:'12'};
+let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,btb:8,bp:'2bit',miss:12},S=null,total=0,sel=null,hov=null,timer=null,exIdx=0,capped=false,anim=false,vert=false;
+const CFG=['w','rob','iq','prf','ooo','eb','btb','miss'];
+const DEF={w:'2',rob:'16',iq:'3',prf:'32',ooo:'1',eb:'0',btb:'8',bp:'2bit',miss:'12'};
 
 function readCfg(){for(const k of CFG)cfg[k]=+$(k).value;cfg.bp=$('bp').value}
 function goto(k){S=init(P,cfg);while(S.cycle<k&&!S.done)step(S);render()}
@@ -22,6 +22,7 @@ const hue=id=>(id*67)%360;
 const tr=(s,n)=>s.length>n?s.slice(0,Math.max(1,n-1))+'…':s;
 const T=(x,y,s,cls='',a)=>`<text x="${x}" y="${y}"${cls?` class="${cls}"`:''}${a?` text-anchor="${a}"`:''}>${esc(s)}</text>`;
 function vtxt(d){const I=d.ins;if(I.t==='B')return d.taken?'taken':'not taken';if(I.t==='J')return 'jump';if(I.t==='S')return `${d.sval} → ${hex(d.addr)}`;return hasDest(I)?`x${I.rd} = ${d.val}`:''}
+const ftag=d=>d.btbMiss?'not in BTB':d.ins.t==='B'?(d.predT?'guess T':'guess NT'):d.ins.t==='J'&&S.cfg.btb?'BTB hit':'';
 const isWait=(d,c)=>d.st==='IQ'&&!d.src.every(s=>ready(s,c+1));
 const NEW=/[FDRIWC!]/;
 const MARK={WB:'✓',EX:'▸'};
@@ -118,11 +119,26 @@ function memRows(x,y,w){
 const robFmt=(cols,c)=>d=>{const w=isWait(d,c),m=MARK[d.st]||(w?'…':'○');return[cols===1?`#${d.id} ${d.ins.text}`:cols===2?`#${d.id} ${d.ins.op}`:`#${d.id}`,cols===1?(d.st==='WB'?(d.exc?'error':'done'):d.st==='EX'?'run':w?'wait':'ready'):(d.exc&&d.st==='WB'?'⚠':m),w]};
 const G=[{g:'alu',x:90,w:200,rs:'integer',name:'Integer units ×2',short:'Integer'},{g:'mul',x:330,w:180,rs:'mul / div',name:'Multiply / divide',short:'Mul / div'},{g:'mem',x:550,w:190,rs:'load / store',name:'Load / store unit',short:'Ld / st'}];
 
+/* branch target buffer: which addresses hold a branch or jump, and where it goes */
+function btbBox(x,y,w){
+  const n=S.cfg.btb,rh=18;let o='';
+  if(!n){const h=48;return {o:`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+T(x+10,y+20,'Perfect: fetch knows')+T(x+10,y+38,'every branch and jump'),h}}
+  // up to 8 entries are drawn as slots; a bigger buffer lists only the entries in use
+  const used=S.btb.map((e,k)=>e?k:-1).filter(k=>k>=0),ks=n<=8?[...Array(n).keys()]:used.slice(0,8),rows=Math.max(ks.length,n<=8?n:2);
+  const h=22+rows*rh+(n>8?22:6),hot=new Set(S.btbHot),nw=new Set(S.btbNew);
+  o+=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+T(x+8,y+15,'address','sm')+T(x+w-8,y+15,'goes to','sm','end');
+  if(n>8){o+=T(x+8,y+h-8,`${used.length} of ${n} entries in use`,'sm');if(!used.length)o+=T(x+8,y+33,'empty','dim')}
+  for(const[i,k]of ks.entries()){const e=S.btb[k],yy=y+20+i*rh;
+    if(nw.has(k))o+=`<rect class="hl nwb" x="${x+2}" y="${yy}" width="${w-4}" height="${rh-1}"/>`;else if(hot.has(k)&&e)o+=`<rect class="hl" x="${x+2}" y="${yy}" width="${w-4}" height="${rh-1}"/>`;
+    o+=e?T(x+8,yy+13,`${hex(e.pc*4)} ${e.op}`)+T(x+w-8,yy+13,hex(e.target*4),'r','end'):T(x+8,yy+13,'—','dim')}
+  return {o,h};
+}
 /* slots of the fetch group that were read but dropped because they sit behind a taken jump or branch */
 function dropRows(x,y,w,rh){
-  if(!S.fl.length||S.fl[0].fC!==S.fl.at(-1).fC||!S.fdrop.length||S.fl[0].ev[S.cycle]!=='F')return '';
+  if(!S.fdrop.length)return '';
+  const lab=S.fdropWhy==='redirect'?'thrown away':'dropped',why=S.fdropWhy==='redirect'?'Read on the old path while decode was redirecting fetch, so thrown away':S.fdropWhy==='jump'?'Read with the fetch group, but behind a jump, so dropped before decode':'Read with the fetch group, but behind a branch guessed taken, so dropped before decode',base=S.fl.length&&S.fl[0].ev[S.cycle]==='F'?S.fl.length:0;
   const n=Math.floor((w-14)/7.2);
-  return S.fdrop.map((I,i)=>{const yy=y+(S.fl.length+i)*rh+1;return `<g class="dp"><title>Read with the fetch group, but behind a taken jump or branch, so dropped before decode</title><rect x="${x+1}" y="${yy}" width="${w-2}" height="${rh-2}" rx="3"/>${T(x+6,yy+rh/2+3.5,tr(`✕ ${I.text}`,n-10))}${T(x+w-6,yy+rh/2+3.5,'dropped','r','end')}</g>`}).join('');
+  return S.fdrop.map((I,i)=>{const yy=y+(base+i)*rh+1;return `<g class="dp"><title>${why}</title><rect x="${x+1}" y="${yy}" width="${w-2}" height="${rh-2}" rx="3"/>${T(x+6,yy+rh/2+3.5,tr(`✕ ${I.text}`,n-lab.length-3))}${T(x+w-6,yy+rh/2+3.5,lab,'r','end')}</g>`}).join('');
 }
 /* ---------- wide layout, modelled on the textbook figure ---------- */
 function diagramH(){
@@ -138,7 +154,8 @@ function diagramH(){
   // branch result back to the predictor; exception flush back to fetch
   o+=W(`${G[0].x},${uTop+30} 52,${uTop+30} 52,${top+144} 110,${top+144} 110,${top+124}`,A.has('br'),true,mis?'mis':'');
   if(exc)o+=W(`740,${comY+15} 706,${comY+15} 706,${top+fh+16} 335,${top+fh+16} 335,${top+fh+2}`,true,true,'mis');
-  if(A.has('ebr')){const m=S.redir?.early;o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,m?'mis':'')+T(528,top+fh+24,m?'decode found a wrong guess':'beq / bne checked in decode','sm hot')}
+  if(A.has('jdec'))o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,'mis')+T(528,top+fh+24,'decode found a jump','sm hot');
+  else if(A.has('ebr')){const m=S.redir?.early;o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,m?'mis':'')+T(528,top+fh+24,m?'decode found a wrong guess':'beq / bne checked in decode','sm hot')}
   o+=W(`200,${top+40} 238,${top+40}`,A.has('fetch'))+W(`430,${top+fh/2} 468,${top+fh/2}`,S.dl.some(d=>d.ev[c]==='D'));
   o+=W(`565,${top+fh} 565,${opY}`,any('op:'),false)+W(`120,${opY} 600,${opY}`,any('op:'),false);
   o+=W(`840,${prfB} 840,${opnY}`,any('opnd:'),false)+W(`170,${opnY} 840,${opnY}`,any('opnd:'),false);
@@ -157,10 +174,11 @@ function diagramH(){
   o+=`<text class="sm" text-anchor="middle" transform="translate(999 ${(comY+rsTop)/2+40}) rotate(90)">store data</text>`;
   // branch predictor, program
   o+=`<text x="20" y="${top-14}" class="lb">Branch predictor</text>`+predBox(20,top,180,4).o;
+  o+=`<text x="64" y="${top+176}" class="lb">Branch target buffer</text>`+btbBox(64,top+184,166).o;
   const py=top+fh+48;o+=`<text x="240" y="${py-10}" class="lb">Program</text>`+codeBox(240,py,300,opY-40-py);
   // 1 fetch, 2 decode
   o+=ST(240,top-14,1,'Fetch')+T(430,top-14,S.done?'done':`PC ${hex(S.pc*4)}`,'sm','end');
-  o+=stack(240,top,190,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,d.ins.t==='B'?(d.predT?'guess T':'guess NT'):'',!!d.wait])+dropRows(240,top,190,22);
+  o+=stack(240,top,190,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,ftag(d),!!d.wait])+dropRows(240,top,190,22);
   o+=ST(470,top-14,2,'Decode')+stack(470,top,190,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);
   // reorder buffer, 8 commit, register map, physical registers
   o+=`<text x="740" y="${top-14}" class="lb">Reorder buffer <tspan class="sm">${S.rob.length} of ${cf.rob}</tspan></text>`;
@@ -189,8 +207,9 @@ function diagramV(){
   const head=(n,name,sub)=>{o+=ST(X,y,n,name)+(sub?T(X+Wd,y,sub,'sm','end'):'');y+=8};
   const down=(on,x=180,len=20)=>{o+=W(`${x},${y+2} ${x},${y+len}`,on);y+=len+14};
   head(0,'Program',S.done?'done':`PC ${hex(S.pc*4)}`);o+=codeBox(X,y,Wd,6*18+6);y+=6*18+6+(P.prog.length>6?24:10);
-  head(0,'Branch predictor');const pb=predBox(X,y,Wd,3);o+=pb.o;y+=pb.h;down(A.has('fetch'));
-  head(1,'Fetch');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,d.ins.t==='B'?(d.predT?'guess T':'guess NT'):'',!!d.wait])+dropRows(X,y,Wd,22);y+=Math.max(2,cf.w)*22;down(S.dl.some(d=>d.ev[c]==='D'));
+  head(0,'Branch predictor');const pb=predBox(X,y,Wd,3);o+=pb.o;y+=pb.h+26;
+  head(0,'Branch target buffer',S.cfg.btb?`${S.st.btbHit} of ${S.st.btbLook} found`:'');const bb=btbBox(X,y,Wd);o+=bb.o;y+=bb.h;down(A.has('fetch'));
+  head(1,'Fetch');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,ftag(d),!!d.wait])+dropRows(X,y,Wd,22);y+=Math.max(2,cf.w)*22;down(S.dl.some(d=>d.ev[c]==='D'));
   head(2,'Decode');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);y+=Math.max(2,cf.w)*22;down(any('op:'),180,14);
   head(3,'Rename & dispatch',`${S.free.length} free physical registers`);
   const cw=(Wd-16)/3,cx=i=>X+i*(cw+8);
@@ -274,14 +293,14 @@ function render(){
   $('scrub').max=total;$('scrub').value=c;
   $('back').disabled=c===0;$('step').disabled=S.done||c>=MAXC;
   const sd=sel&&S.all[sel-1];if(!sd)sel=null;
-  $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
+  $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],...(S.cfg.btb?[[`${st.btbHit} of ${st.btbLook}`,'found in the branch target buffer']]:[]),[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
   const m=anim&&!matchMedia('(prefers-reduced-motion: reduce)').matches?snapPos():null;anim=false;
   const r=vert?diagramV():diagramH();
   $('dia').setAttribute('viewBox',`0 0 ${r.w} ${r.h}`);$('dia').classList.toggle('v',vert);$('dia').innerHTML=r.o;
   if(m)flip(m,timer?Math.min(380,700/spd):380);
   stages();
   if(sd){
-    const I=sd.ins,head=S.rob[0],by=sd.by?(sd.by.why==='exception'?`when #${sd.by.id} raised an exception`:`after branch #${sd.by.id} was mispredicted`):'';
+    const I=sd.ins,head=S.rob[0],by=sd.by?(sd.by.why==='exception'?`when #${sd.by.id} raised an exception`:sd.by.why==='jump'?`when decode found that #${sd.by.id} is a jump that fetch did not know about (it was not in the branch target buffer)`:`after branch #${sd.by.id} was mispredicted`):'';
     const msg={F:sd.wait||'Just fetched. It moves to decode next cycle.',D:sd.wait||'Decoded. Next it is renamed and gets a reorder buffer slot.',IQ:sd.wait||'Every input is ready. It issues as soon as a unit is free.',EX:`Running in ${sd.fu}${sd.note?`: ${sd.note}`:''}. The result is ready in cycle ${sd.doneAt}.`,WB:sd.exc?`Finished with a problem (${sd.exc}). The exception is taken only when it reaches the head of the reorder buffer, in case an older branch turns out to be mispredicted.`:head===sd?'Finished, and the oldest instruction in flight. It commits next cycle.':`Finished (${vtxt(sd)}), but it can't commit until older #${head?.id} does. Results become permanent in program order.`,C:`Committed in cycle ${sd.cAt}${vtxt(sd)?`: ${vtxt(sd)}`:''}.`,X:`Thrown away ${by}.`,EXC:`Raised an exception in cycle ${sd.cAt} (${sd.exc}). It and everything after it were thrown away.`}[sd.st];
     const rows=[['Address',hex(I.pc*4)]];
     if(sd.src)sd.src.forEach(s=>rows.push([`Input x${s.r}`,s.r?`p${s.p}${s.tag&&sd.st==='IQ'?`, from #${s.tag.id}${s.tag.readyAt!=null?`, ready in cycle ${s.tag.readyAt}`:''}`:` = ${val(s)}`}`:'0']));

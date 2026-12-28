@@ -315,7 +315,7 @@
   ]
  },
  "Equality branch checked in decode": {
-  "cycles": 12,
+  "cycles": 13,
   "done": true,
   "regs": [
    5,
@@ -357,12 +357,33 @@
   ]
  },
  "Unconditional jump": {
-  "cycles": 8,
+  "cycles": 9,
   "done": true,
   "regs": [
    1,
    2,
    0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Branch target buffer learns a jump": {
+  "cycles": 19,
+  "done": true,
+  "regs": [
+   3,
+   3,
+   7,
    0,
    0,
    0,

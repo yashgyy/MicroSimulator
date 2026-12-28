@@ -155,7 +155,7 @@ equal:
     addi x5, x0, 1      # correct path
     addi x6, x0, 2
 `},
-{g:'Branches',name:'Equality branch checked in decode',cyc:6,cfg:{eb:1},tip:'beq only asks "is x1 equal to x2?", a quick check. Both values are already known when it reaches Decode (stage 2), so the core checks it there and redirects fetch at once, throwing away only what was just fetched. Set "Check beq / bne in" to Execute to compare: 16 cycles instead of 12. blt and bge, which compare sizes, always wait for execute.',src:`# beq and bne only test whether two values are equal.
+{g:'Branches',name:'Equality branch checked in decode',cyc:6,cfg:{eb:1},tip:'beq only asks "is x1 equal to x2?", a quick check. Both values are already known when it reaches Decode (stage 2), so the core checks it there and redirects fetch at once, throwing away only what was just fetched. Set "Check beq / bne in" to Execute to compare: 16 cycles instead of 13. blt and bge, which compare sizes, always wait for execute.',src:`# beq and bne only test whether two values are equal.
 # That check is quick, so this core does it in Decode
 # whenever both values are already known.
     li   x1, 5
@@ -181,12 +181,26 @@ loop:
     blt  x1, x2, loop   # taken 3 times, then not taken
     addi x3, x0, 7
 `},
-{g:'Branches',name:'Unconditional jump',cyc:3,tip:'j always jumps, so fetch follows it at once: the skipped li is never fetched and nothing is thrown away.',src:`# j always jumps, so no guessing is needed.
+{g:'Branches',name:'Unconditional jump',cyc:2,tip:'The first time fetch meets this j, it is not in the branch target buffer, so fetch does not know it is a jump and carries straight on. In cycle 2 decode spots it: the group fetch has just read on the old path is thrown away (✕ rows in Fetch), and fetch restarts at "over" one cycle late. Set the branch target buffer to Perfect to compare.',src:`# j always jumps, but fetch only knows that once the jump
+# is in the branch target buffer. Until then, decode has to catch it.
     li   x1, 1
     j    over
     li   x1, 99         # skipped
 over:
     addi x2, x1, 1      # x2 = 2
+`},
+{g:'Branches',name:'Branch target buffer learns a jump',cyc:4,tip:'The first time round, the j is not in the branch target buffer: fetch carries straight on, and in cycle 4 decode catches the jump and throws away what was fetched behind it. From then on the buffer knows it, so fetch jumps straight back to "loop" and only the slot behind the j in the same fetch group is dropped (dashed ✕ rows).',src:`# A loop that ends with a jump back to the top.
+# Watch the Branch target buffer box: the j is added the first time,
+# and from then on fetch follows it straight away.
+    li   x1, 0
+    li   x2, 3
+loop:
+    addi x1, x1, 1
+    beq  x1, x2, out    # leave after 3 times round
+    j    loop
+    addi x9, x0, 99     # never runs
+out:
+    addi x3, x0, 7
 `},
 {g:'Branches',name:'Loop over an array',cyc:16,tip:'The predictor learns the loop branch, so fetch runs ahead and iterations overlap.',src:`# Add up 8 numbers. The branch predictor learns the loop,
 # so the core keeps fetching ahead and overlaps iterations.

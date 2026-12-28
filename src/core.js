@@ -46,7 +46,8 @@ function init(P,cfg){
     rob:[],iq:[],fl:[],dl:[],fdrop:[],units:UNITS.map(([name,cls])=>({name,cls,ops:[],last:-1,busy:0})),
     mem:{...P.mem},cache:[0,1,2,3].map(()=>[{v:0},{v:0}]),lru:0,pred:Array(16).fill(1),all:[],
     act:new Set(),cm:[],redir:null,sn:{},memEv:[],excNow:null,predPc:null,updPc:null,
-    st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0},done:!P.prog.length};
+    btb:Array(cfg.btb||0).fill(null),btbHot:[],btbNew:[],
+    st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,btbLook:0,btbHit:0,late:0},done:!P.prog.length};
 }
 const mark=(d,c,L)=>{d.ev[c]=L};
 const ready=(s,c)=>!s.tag||(s.tag.readyAt!=null&&c>=s.tag.readyAt);
@@ -85,23 +86,34 @@ function squash(S,young,c,by){
 /* beq / bne only ask "are these two values equal?", which is quick to check. With the
    setting on, decode checks them straight away when both values are already known. */
 function earlyBr(S,c,cfg){
-  if(!cfg.eb)return '';
   const out=[];
   for(let i=0;i<S.dl.length;i++){
     const d=S.dl[i],I=d.ins;
-    if(I.op!=='beq'&&I.op!=='bne')continue;
+    if(I.t==='J'&&d.btbMiss){
+      d.predNext=I.target;S.st.late++;btbPut(S,I);S.act.add('jdec');
+      const n=squash(S,e=>e.id>d.id,c,{id:d.id,why:'jump'});S.redir={by:d.id,to:I.target,k:n,jdec:1,seq:S.pc};S.pc=I.target;
+      out.push(` #${d.id} j: decode sees that it is a jump. Fetch did not know, because it was not in the branch target buffer, so it carried straight on; ${n?`the ${n} instruction${n>1?'s':''} fetched after it ${n>1?'are':'is'} thrown away, `:''}fetch is redirected to ${hex(I.target*4)}, and the jump is added to the branch target buffer.`);
+      break;
+    }
+    if(!cfg.eb||(I.op!=='beq'&&I.op!=='bne'))continue;
     const known=r=>{if(!r)return true;if(S.dl.slice(0,i).some(e=>hasDest(e.ins)&&e.ins.rd===r))return false;const pr=S.pw[S.map[r]];return !pr||pr.st==='WB'||pr.st==='C'};
     if(!known(I.rs1)||!known(I.rs2)){out.push(` #${d.id} ${I.op} can't be checked here: x${known(I.rs1)?I.rs2:I.rs1} is still being computed, so it goes on to execute like any other branch.`);continue}
     const v1=I.rs1?S.prf[S.map[I.rs1]]:0,v2=I.rs2?S.prf[S.map[I.rs2]]:0;
     d.early=1;d.taken=OPS[I.op][2](v1,v2);d.next=d.taken?I.target:I.pc+1;d.note='resolved in decode';
-    S.updPc=I.pc;S.st.br++;S.st.early=(S.st.early||0)+1;const k=I.pc&15;S.pred[k]=Math.max(0,Math.min(3,S.pred[k]+(d.taken?1:-1)));
+    S.updPc=I.pc;S.st.br++;S.st.early=(S.st.early||0)+1;const k=I.pc&15;S.pred[k]=Math.max(0,Math.min(3,S.pred[k]+(d.taken?1:-1)));if(d.taken)btbPut(S,I);
     S.act.add('ebr');
     let t=` #${d.id} ${I.op}: x${I.rs1} = ${v1} and x${I.rs2} = ${v2} are already known, so decode checks the branch now: ${d.taken?'taken':'not taken'}`;
-    if(d.next!==d.predNext){S.st.mis++;d.mis=1;S.act.add('mis');const n=squash(S,e=>e.id>d.id,c,{id:d.id,why:'branch'});S.pc=d.next;S.redir={by:d.id,to:d.next,k:n,early:1};out.push(t+`, so the guess was wrong. Fetch is redirected right away, instead of waiting for execute.`);break}
+    if(d.next!==d.predNext){S.st.mis++;d.mis=1;S.act.add('mis');const n=squash(S,e=>e.id>d.id,c,{id:d.id,why:'branch'});S.redir={by:d.id,to:d.next,k:n,early:1,seq:S.pc};S.pc=d.next;out.push(t+`, so the guess was wrong. Fetch is redirected right away, instead of waiting for execute.`);break}
     out.push(t+', the guess was right.');
   }
   return out.join('');
 }
+
+/* branch target buffer: tells fetch which addresses hold a branch or jump, and where it goes.
+   Size 0 means perfect: fetch always knows. */
+const lbWhy=I=>I.t==='J'?'jump':'taken';
+function btbHas(S,pc){const n=S.cfg.btb;if(!n)return true;const e=S.btb[pc%n];return !!e&&e.pc===pc}
+function btbPut(S,I){const n=S.cfg.btb;if(!n||btbHas(S,I.pc))return;const k=I.pc%n;S.btb[k]={pc:I.pc,op:I.op,target:I.target,old:S.btb[k]};S.btbNew.push(k)}
 
 function exec(S,d,u,c){
   const I=d.ins,D=OPS[I.op],[a,b]=d.src.map(val);let lat=LAT[D[1]]||1;d.note='';
@@ -140,7 +152,7 @@ function issue(S,c){
 function step(S){
   if(S.done)return;
   const c=++S.cycle,cfg=S.cfg,sn=S.sn={};
-  S.cm=[];S.act=new Set();S.redir=null;S.memEv=[];S.predPc=null;S.updPc=null;S.excNow=null;
+  S.cm=[];S.act=new Set();S.redir=null;S.btbHot=[];S.btbNew=[];S.fdrop=[];S.fdropWhy='';S.memEv=[];S.predPc=null;S.updPc=null;S.excNow=null;
   // 8 commit: oldest first, in program order; an exception is taken here
   let n=0;
   while(n<cfg.w&&S.rob[0]?.st==='WB'&&S.rob[0].wbAt<c){
@@ -170,9 +182,9 @@ function step(S){
     const I=d.ins;
     if(d.pd!=null)S.prf[d.pd]=d.val;
     if(d.exc){wbT.push(`#${d.id} ${I.op} hit a problem (${d.exc}). It is only marked for now; the exception is taken when it reaches commit`);continue}
-    wbT.push(`#${d.id} `+(d.pd!=null?`x${I.rd} = ${d.val} into p${d.pd}`:I.t==='B'?`${I.op} ${d.taken?'taken':'not taken'}${d.next!==d.predNext?', guessed wrong':', guessed right'}`:`${I.op} done`));
+    wbT.push(`#${d.id} `+(d.pd!=null?`x${I.rd} = ${d.val} into p${d.pd}`:I.t==='B'?`${I.op} ${d.taken?'taken':'not taken'}${d.next!==d.predNext?(d.btbMiss?', guessed wrong: it was not in the branch target buffer, so fetch did not know it was a branch and carried straight on':', guessed wrong'):', guessed right'}${d.taken&&S.btbNew.length?'; it is added to the branch target buffer':''}`:`${I.op} done`));
     if(I.t==='B'||I.t==='J'){S.act.add('br');
-      if(I.t==='B'){S.updPc=I.pc;S.st.br++;const k=I.pc&15;S.pred[k]=Math.max(0,Math.min(3,S.pred[k]+(d.taken?1:-1)))}
+      if(I.t==='B'){S.updPc=I.pc;S.st.br++;const k=I.pc&15;S.pred[k]=Math.max(0,Math.min(3,S.pred[k]+(d.taken?1:-1)));if(d.taken)btbPut(S,I)}
       if(d.next!==d.predNext){S.st.mis++;d.mis=1;S.act.add('mis');const k=squash(S,e=>e.id>d.id,c,{id:d.id,why:'branch'});S.pc=d.next;S.redir={by:d.id,to:d.next,k}}
     }
   }
@@ -207,21 +219,27 @@ function step(S){
   else{for(const d of S.fl)d.wait='Waiting for the decode stage, which still holds older instructions.';sn.dec=S.dl.length?`Holding ${S.dl.map(d=>`#${d.id}`).join(', ')} because rename is stalled.`:'Empty.'}
   // 1 fetch, following the branch predictor
   const pc0=S.pc;
-  if(!S.fl.length){
-    const got=[];S.fdrop=[];
+  // a redirect from decode comes too late for this cycle's fetch, which has already read the next group on the old path
+  const late=S.redir&&S.redir.seq!=null;
+  if(late){for(let p=S.redir.seq;p<S.redir.seq+cfg.w&&p<S.P.prog.length;p++)S.fdrop.push(S.P.prog[p]);S.fdropWhy='redirect';S.st.fdrop=(S.st.fdrop||0)+S.fdrop.length;
+    sn.fetch=S.fdrop.length?`This cycle's fetch had already read ${hex(S.fdrop[0].pc*4)}${S.fdrop.length>1?`–${hex(S.fdrop.at(-1).pc*4)}`:''} on the old path before decode's redirect arrived, so that group is thrown away. Fetch reads ${hex(S.pc*4)} next cycle.`:'Nothing fetched: fetch waits for the redirect.'}
+  else if(!S.fl.length){
+    const got=[];
     for(let k=0;k<cfg.w&&S.pc<S.P.prog.length;k++){
       const I=S.P.prog[S.pc],d={id:S.all.length+1,ins:I,st:'F',wait:'',ev:{},fC:c};S.all.push(d);
-      const t=I.t==='J'||(I.t==='B'&&(cfg.bp==='t'||(cfg.bp==='2bit'&&S.pred[I.pc&15]>=2)));
+      let known=true;
+      if(I.t==='J'||I.t==='B'){S.st.btbLook++;known=btbHas(S,I.pc);if(known)S.st.btbHit++;else d.btbMiss=1;if(cfg.btb)S.btbHot.push(I.pc%cfg.btb)}
+      const t=known&&(I.t==='J'||(I.t==='B'&&(cfg.bp==='t'||(cfg.bp==='2bit'&&S.pred[I.pc&15]>=2))));
       d.predT=t;d.predNext=t?I.target:I.pc+1;S.pc=d.predNext;
       S.fl.push(d);mark(d,c,'F');got.push(d);
       // the fetch group is read as a whole; the slots behind a taken jump or branch are dropped at once
-      if(t){for(let j=k+1,p=I.pc+1;j<cfg.w&&p<S.P.prog.length;j++,p++)S.fdrop.push(S.P.prog[p]);S.st.fdrop=(S.st.fdrop||0)+S.fdrop.length;break}
+      if(t){for(let j=k+1,p=I.pc+1;j<cfg.w&&p<S.P.prog.length;j++,p++)S.fdrop.push(S.P.prog[p]);S.fdropWhy=lbWhy(I);S.st.fdrop=(S.st.fdrop||0)+S.fdrop.length;break}
     }
     if(got.length){S.act.add('fetch');const lb=got.at(-1),br=got.find(d=>d.ins.t==='B');if(br)S.predPc=br.ins.pc;
-      sn.fetch=`Fetched ${got.map(d=>`#${d.id} ${d.ins.op}`).join(', ')} from ${hex(pc0*4)}.`+(br?` The branch predictor guesses #${br.id} ${br.ins.op} ${br.predT?`taken, so fetch jumps to ${hex(br.predNext*4)}`:'not taken, so fetch carries straight on'}.`:lb.ins.t==='J'?` Jump: fetch continues at ${hex(S.pc*4)}.`:'')+(S.fdrop.length?` The fetch group also read ${S.fdrop.length===1?'the next slot':`the next ${S.fdrop.length} slots`} (${S.fdrop.map(I=>hex(I.pc*4)).join(', ')}), but ${S.fdrop.length===1?'it is':'they are'} behind the ${lb.ins.t==='J'?'jump':'branch guessed taken'}, so ${S.fdrop.length===1?'it is':'they are'} dropped straight away, before decode. That fetch bandwidth is lost this cycle.`:'')}
+      sn.fetch=`Fetched ${got.map(d=>`#${d.id} ${d.ins.op}`).join(', ')} from ${hex(pc0*4)}.`+(br&&br.btbMiss?` #${br.id} ${br.ins.op} is not in the branch target buffer, so fetch does not know it is a branch and carries straight on.`:br?` #${br.id} ${br.ins.op} is ${cfg.btb?'in the branch target buffer, and ':''}the branch predictor guesses it ${br.predT?`taken, so fetch jumps to ${hex(br.predNext*4)}`:'not taken, so fetch carries straight on'}.`:'')+(got.find(d=>d.ins.t==='J'&&d.btbMiss)?` #${got.find(d=>d.ins.t==='J').id} j is not in the branch target buffer, so fetch does not know it is a jump and carries straight on; decode will catch it.`:lb.ins.t==='J'?` #${lb.id} j is ${cfg.btb?'in the branch target buffer':'a jump'}, so fetch continues at its target, ${hex(S.pc*4)}.`:'')+(S.fdrop.length?` The fetch group also read ${S.fdrop.length===1?'the next slot':`the next ${S.fdrop.length} slots`} (${S.fdrop.map(I=>hex(I.pc*4)).join(', ')}), but ${S.fdrop.length===1?'it is':'they are'} behind the ${lb.ins.t==='J'?'jump':'branch guessed taken'}, so ${S.fdrop.length===1?'it is':'they are'} dropped straight away, before decode. That fetch bandwidth is lost this cycle.`:'')}
     else sn.fetch='Nothing left to fetch.';
   }else sn.fetch='Stalled: decode still holds older instructions.';
-  if(S.redir)sn.fetch=`Branch #${S.redir.by} was guessed wrong${S.redir.early?' (found out in decode)':''}: the ${S.redir.k} instructions fetched after it were thrown away, and fetch restarts at ${hex(S.redir.to*4)}. `+(sn.fetch==='Nothing left to fetch.'?'':sn.fetch);
+  if(S.redir)sn.fetch=(S.redir.jdec?`Decode found that #${S.redir.by} is a jump fetch did not know about: ${S.redir.k?`the ${S.redir.k} instruction${S.redir.k>1?'s':''} fetched after it ${S.redir.k>1?'were':'was'} thrown away, and `:''}fetch restarts at its target, ${hex(S.redir.to*4)}. `+(late?'':''):`Branch #${S.redir.by} was guessed wrong${S.redir.early?' (found out in decode)':''}: the ${S.redir.k} instructions fetched after it were thrown away, and fetch restarts at ${hex(S.redir.to*4)}. `)+(sn.fetch==='Nothing left to fetch.'?'':sn.fetch);
   if(S.excNow)sn.fetch=`Exception: the front end was flushed${S.excNow.h!=null?` and fetch restarts at the handler, ${hex(S.excNow.h*4)}. `+(sn.fetch.startsWith('Fetched')?sn.fetch:''):', and fetching stops.'}`;
   {const f=S.cache.flat().find(w=>w.v&&w.f>c);sn.mem=S.memEv.length?S.memEv.join('; ')+'.':f?`Waiting for line ${hex(f.ln<<4)} to arrive from main memory in cycle ${f.f}.`:'No memory access.'}
   if(S.pc>=S.P.prog.length&&!S.fl.length&&!S.dl.length&&!S.rob.length)S.done=true;

@@ -13,11 +13,12 @@ An interactive, cycle-by-cycle simulator of a modern **out-of-order, superscalar
 - **Execution units:** two integer ALUs, a multiply/divide unit (divide is not pipelined) and a load/store unit
 - **Memory:** a 4-set, 2-way L1 data cache with LRU replacement and a set miss penalty; loads wait for older store addresses; store-to-load forwarding
 - **Branch prediction** with 2-bit counters (or always taken / not taken). A wrong guess flushes the younger instructions and redirects fetch. `beq`/`bne` can optionally be checked in decode when both values are already known
+- **Branch target buffer** (4, 8 or 16 entries, or perfect) that tells fetch where the branches and jumps are. A jump it doesn't know is caught in decode, which throws away what was fetched behind it; the fetch slots behind a jump or a branch guessed taken are shown as dropped
 - **Precise exceptions:** divide by zero and bad addresses are taken at commit, with an optional `handler:` label
 
 Views: the schematic (it turns into a vertical layout on phones), a stage-by-stage description, the selected instruction's details, hover tracing of inputs and dependents, a pipeline timeline (F D R I E W C), a "where the time went" chart, and a comparison with an in-order and a 1-wide core.
 
-It comes with 20 small example programs, and you can write your own in a small RISC-V-like assembly language (the syntax is listed on the page).
+It comes with 21 small example programs, and you can write your own in a small RISC-V-like assembly language (the syntax is listed on the page).
 
 ## Running it
 
