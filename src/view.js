@@ -325,6 +325,20 @@ function stages(){
   $('stages').innerHTML=STAGES.map(([k,n],i)=>`<li class="${sn[k]&&!/^(Empty|Nothing|All units are idle|No memory|The stations are empty)/.test(sn[k])?'act':''}"><b>${i+1}</b><span>${esc(n)}</span><p>${esc(S.cycle?sn[k]||'—':i?'—':'Press Step to start the clock.')}</p></li>`).join('');
 }
 
+function prfView(){
+  const c=S.cycle,free=new Set(S.free),rows=[];
+  for(let p=0;p<S.cfg.prf;p++){const d=S.pw[p];if(d&&!free.has(p))rows.push([p,d,0])}
+  for(const d of S.cm)if(d.old!=null&&S.pw[d.old])rows.push([d.old,S.pw[d.old],d]);
+  rows.sort((a,b)=>a[0]-b[0]);
+  if(!rows.length){$('prfv').innerHTML='<p class="empty">No instruction has a physical register yet. Press Step.</p>';return}
+  $('prfv').innerHTML=`<p class="mvh">Each instruction that makes a result gets its own physical register at rename. It holds that value until a later write to the same x register commits.</p><table class="mv"><thead><tr><th>Register</th><th>Written by</th><th>Value</th><th>Status</th></tr></thead><tbody>`+rows.map(([p,d,fr])=>{
+    const x='x'+d.ins.rd,rp=S.rob.find(e=>e.old===p&&e.pd!=null);
+    const val=fr||d.st==='WB'||d.st==='C'?`<b>${S.prf[p]}</b> <span class="dim">since cycle ${d.wbAt}</span>`:d.st==='EX'?`<span class="hot">on its way: arrives in cycle ${d.doneAt}</span>`:`<span class="dim">not yet: #${d.id} hasn’t run</span>`;
+    const role=fr?`<span class="dim">freed: #${fr.id} committed a newer ${x}</span>`:S.map[d.ins.rd]===p?`newest ${x}${S.cmap[d.ins.rd]===p?', committed':''}`:rp?`older ${x}: freed when #${rp.id} commits`:`older ${x}`;
+    const now=d.ev[c]==='W'?'mw':fr?'mf':d.ev[c]==='R'?'mr':'';
+    return `<tr class="${now}"><td>p${p}</td><td><span class="who" style="--h:${hue(d.id)}">#${d.id}</span> ${esc(d.ins.text)}</td><td>${val}</td><td>${role}</td></tr>`}).join('')+'</tbody></table>';
+}
+
 function memView(){
   const c=S.cycle,ad=new Set([...Object.keys(S.P.mem),...Object.keys(S.mem),...Object.keys(S.touch)].map(Number));
   for(const d of S.all)if(d.addr!=null&&!badAddr(d.addr)&&d.st!=='X')ad.add(d.addr);
@@ -342,7 +356,7 @@ function render(){
   $('cyc').textContent=c;$('tot').textContent=total+(capped?'+':'');
   $('scrub').max=total;$('scrub').value=c;
   $('back').disabled=c===0;$('step').disabled=S.done||c>=MAXC;
-  const sd=sel&&S.all[sel-1];if(!sd)sel=null;memView();
+  const sd=sel&&S.all[sel-1];if(!sd)sel=null;memView();prfView();
   $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],...(S.cfg.btb?[[`${st.btbHit} of ${st.btbLook}`,'found in the branch target buffer']]:[]),...(st.ret?[[`${st.retMis} of ${st.ret}`,'returns guessed wrong']]:[]),[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(S.cfg.spec||st.replay?[[st.replay,'loads replayed']]:[]),...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
   const m=anim&&!matchMedia('(prefers-reduced-motion: reduce)').matches?snapPos():null;anim=false;
   const r=vert?diagramV():diagramH();
