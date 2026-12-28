@@ -118,6 +118,12 @@ function memRows(x,y,w){
 const robFmt=(cols,c)=>d=>{const w=isWait(d,c),m=MARK[d.st]||(w?'…':'○');return[cols===1?`#${d.id} ${d.ins.text}`:cols===2?`#${d.id} ${d.ins.op}`:`#${d.id}`,cols===1?(d.st==='WB'?(d.exc?'error':'done'):d.st==='EX'?'run':w?'wait':'ready'):(d.exc&&d.st==='WB'?'⚠':m),w]};
 const G=[{g:'alu',x:90,w:200,rs:'integer',name:'Integer units ×2',short:'Integer'},{g:'mul',x:330,w:180,rs:'mul / div',name:'Multiply / divide',short:'Mul / div'},{g:'mem',x:550,w:190,rs:'load / store',name:'Load / store unit',short:'Ld / st'}];
 
+/* slots of the fetch group that were read but dropped because they sit behind a taken jump or branch */
+function dropRows(x,y,w,rh){
+  if(!S.fl.length||S.fl[0].fC!==S.fl.at(-1).fC||!S.fdrop.length||S.fl[0].ev[S.cycle]!=='F')return '';
+  const n=Math.floor((w-14)/7.2);
+  return S.fdrop.map((I,i)=>{const yy=y+(S.fl.length+i)*rh+1;return `<g class="dp"><title>Read with the fetch group, but behind a taken jump or branch, so dropped before decode</title><rect x="${x+1}" y="${yy}" width="${w-2}" height="${rh-2}" rx="3"/>${T(x+6,yy+rh/2+3.5,tr(`✕ ${I.text}`,n-10))}${T(x+w-6,yy+rh/2+3.5,'dropped','r','end')}</g>`}).join('');
+}
 /* ---------- wide layout, modelled on the textbook figure ---------- */
 function diagramH(){
   const c=S.cycle,cf=S.cfg,A=S.act,any=p=>[...A].some(a=>a.startsWith(p));
@@ -154,7 +160,7 @@ function diagramH(){
   const py=top+fh+48;o+=`<text x="240" y="${py-10}" class="lb">Program</text>`+codeBox(240,py,300,opY-40-py);
   // 1 fetch, 2 decode
   o+=ST(240,top-14,1,'Fetch')+T(430,top-14,S.done?'done':`PC ${hex(S.pc*4)}`,'sm','end');
-  o+=stack(240,top,190,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,d.ins.t==='B'?(d.predT?'guess T':'guess NT'):'',!!d.wait]);
+  o+=stack(240,top,190,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,d.ins.t==='B'?(d.predT?'guess T':'guess NT'):'',!!d.wait])+dropRows(240,top,190,22);
   o+=ST(470,top-14,2,'Decode')+stack(470,top,190,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);
   // reorder buffer, 8 commit, register map, physical registers
   o+=`<text x="740" y="${top-14}" class="lb">Reorder buffer <tspan class="sm">${S.rob.length} of ${cf.rob}</tspan></text>`;
@@ -184,7 +190,7 @@ function diagramV(){
   const down=(on,x=180,len=20)=>{o+=W(`${x},${y+2} ${x},${y+len}`,on);y+=len+14};
   head(0,'Program',S.done?'done':`PC ${hex(S.pc*4)}`);o+=codeBox(X,y,Wd,6*18+6);y+=6*18+6+(P.prog.length>6?24:10);
   head(0,'Branch predictor');const pb=predBox(X,y,Wd,3);o+=pb.o;y+=pb.h;down(A.has('fetch'));
-  head(1,'Fetch');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,d.ins.t==='B'?(d.predT?'guess T':'guess NT'):'',!!d.wait]);y+=Math.max(2,cf.w)*22;down(S.dl.some(d=>d.ev[c]==='D'));
+  head(1,'Fetch');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,d.ins.t==='B'?(d.predT?'guess T':'guess NT'):'',!!d.wait])+dropRows(X,y,Wd,22);y+=Math.max(2,cf.w)*22;down(S.dl.some(d=>d.ev[c]==='D'));
   head(2,'Decode');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);y+=Math.max(2,cf.w)*22;down(any('op:'),180,14);
   head(3,'Rename & dispatch',`${S.free.length} free physical registers`);
   const cw=(Wd-16)/3,cx=i=>X+i*(cw+8);

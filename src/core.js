@@ -43,7 +43,7 @@ function init(P,cfg){
   const N=cfg.prf;
   return {P,cfg,cycle:0,pc:0,
     map:[...Array(REGS).keys()],cmap:[...Array(REGS).keys()],free:Array.from({length:N-REGS},(_,i)=>REGS+i),prf:Array(N).fill(0),pw:Array(N).fill(null),
-    rob:[],iq:[],fl:[],dl:[],units:UNITS.map(([name,cls])=>({name,cls,ops:[],last:-1,busy:0})),
+    rob:[],iq:[],fl:[],dl:[],fdrop:[],units:UNITS.map(([name,cls])=>({name,cls,ops:[],last:-1,busy:0})),
     mem:{...P.mem},cache:[0,1,2,3].map(()=>[{v:0},{v:0}]),lru:0,pred:Array(16).fill(1),all:[],
     act:new Set(),cm:[],redir:null,sn:{},memEv:[],excNow:null,predPc:null,updPc:null,
     st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0},done:!P.prog.length};
@@ -208,15 +208,17 @@ function step(S){
   // 1 fetch, following the branch predictor
   const pc0=S.pc;
   if(!S.fl.length){
-    const got=[];
+    const got=[];S.fdrop=[];
     for(let k=0;k<cfg.w&&S.pc<S.P.prog.length;k++){
       const I=S.P.prog[S.pc],d={id:S.all.length+1,ins:I,st:'F',wait:'',ev:{},fC:c};S.all.push(d);
       const t=I.t==='J'||(I.t==='B'&&(cfg.bp==='t'||(cfg.bp==='2bit'&&S.pred[I.pc&15]>=2)));
       d.predT=t;d.predNext=t?I.target:I.pc+1;S.pc=d.predNext;
-      S.fl.push(d);mark(d,c,'F');got.push(d);if(t)break;
+      S.fl.push(d);mark(d,c,'F');got.push(d);
+      // the fetch group is read as a whole; the slots behind a taken jump or branch are dropped at once
+      if(t){for(let j=k+1,p=I.pc+1;j<cfg.w&&p<S.P.prog.length;j++,p++)S.fdrop.push(S.P.prog[p]);S.st.fdrop=(S.st.fdrop||0)+S.fdrop.length;break}
     }
     if(got.length){S.act.add('fetch');const lb=got.at(-1),br=got.find(d=>d.ins.t==='B');if(br)S.predPc=br.ins.pc;
-      sn.fetch=`Fetched ${got.map(d=>`#${d.id} ${d.ins.op}`).join(', ')} from ${hex(pc0*4)}.`+(br?` The branch predictor guesses #${br.id} ${br.ins.op} ${br.predT?`taken, so fetch jumps to ${hex(br.predNext*4)}`:'not taken, so fetch carries straight on'}.`:lb.ins.t==='J'?` Jump: fetch continues at ${hex(S.pc*4)}.`:'')}
+      sn.fetch=`Fetched ${got.map(d=>`#${d.id} ${d.ins.op}`).join(', ')} from ${hex(pc0*4)}.`+(br?` The branch predictor guesses #${br.id} ${br.ins.op} ${br.predT?`taken, so fetch jumps to ${hex(br.predNext*4)}`:'not taken, so fetch carries straight on'}.`:lb.ins.t==='J'?` Jump: fetch continues at ${hex(S.pc*4)}.`:'')+(S.fdrop.length?` The fetch group also read ${S.fdrop.length===1?'the next slot':`the next ${S.fdrop.length} slots`} (${S.fdrop.map(I=>hex(I.pc*4)).join(', ')}), but ${S.fdrop.length===1?'it is':'they are'} behind the ${lb.ins.t==='J'?'jump':'branch guessed taken'}, so ${S.fdrop.length===1?'it is':'they are'} dropped straight away, before decode. That fetch bandwidth is lost this cycle.`:'')}
     else sn.fetch='Nothing left to fetch.';
   }else sn.fetch='Stalled: decode still holds older instructions.';
   if(S.redir)sn.fetch=`Branch #${S.redir.by} was guessed wrong${S.redir.early?' (found out in decode)':''}: the ${S.redir.k} instructions fetched after it were thrown away, and fetch restarts at ${hex(S.redir.to*4)}. `+(sn.fetch==='Nothing left to fetch.'?'':sn.fetch);
