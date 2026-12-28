@@ -62,6 +62,27 @@
    0
   ]
  },
+ "Add to a register, write it back": {
+  "cycles": 10,
+  "done": true,
+  "regs": [
+   25,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
  "Count down in a loop": {
   "cycles": 21,
   "done": true,
@@ -155,6 +176,27 @@
    42,
    1,
    2,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "The reorder buffer throws away a wrong guess": {
+  "cycles": 13,
+  "done": true,
+  "regs": [
+   5,
+   5,
+   0,
+   0,
+   1,
    0,
    0,
    0,
