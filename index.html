@@ -148,8 +148,8 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .hw div{background:var(--pan);border:1px solid var(--ln);border-radius:10px;padding:10px 14px}
 .hw b{display:block;font-size:15px}
 .hw b i{font-style:normal;color:var(--acc)}
+.hw b .use{float:right;font-size:12.5px;font-weight:400;color:var(--mut);margin-left:8px;padding:1px 7px;border:1px solid var(--ln);border-radius:10px}
 .hw p{margin:2px 0 0;font-size:14px;color:var(--mut)}
-.cmp{max-width:720px}
 #src{min-height:250px}
 @media(min-width:900px){.set{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
@@ -188,11 +188,16 @@ textarea{width:100%;min-height:340px;font-size:15px;line-height:1.5;padding:12px
 label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px}
 .set{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:24px}
 .set select,#ex{width:100%}
-.bars{display:flex;flex-direction:column;gap:10px}
+.bars{background:var(--pan);border:1px solid var(--ln);border-radius:12px;padding:14px 18px;display:grid;gap:12px}
 .bar div{background:var(--soft);border-radius:4px;overflow:hidden}
 .bar i{display:block;height:22px;background:var(--ink)}
 .bar.me i{background:var(--acc)}
-.bar p{display:flex;justify-content:space-between;gap:8px;margin:0 0 3px;font-size:15px;max-width:none}
+.bar{display:grid;grid-template-columns:minmax(150px,260px) minmax(0,1fr) 190px;gap:14px;align-items:center}
+.bar>span{font-size:15px}
+.bar>em{font-style:normal;font-size:15px;text-align:right;color:var(--mut)}
+.bar>em b{color:var(--ink)}
+.bar.me>span{font-weight:600}
+@media(max-width:640px){.bar{grid-template-columns:1fr auto}.bar>div{grid-column:1/-1;grid-row:2}}
 .isa{font-size:14px;color:var(--mut)}
 .isa code{color:var(--ink);font-size:13px}
 </style>
@@ -210,7 +215,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <h2>Program</h2>
     <textarea id="src" spellcheck="false" aria-label="Assembly program"></textarea>
     <ul class="err" id="err"></ul>
-    <p class="isa" style="margin-top:12px">Registers <code>x0</code>–<code>x15</code> (<code>x0</code> is always 0). Instructions: <code>add sub and or xor slt sll mul div</code> <code>rd, rs1, rs2</code> · <code>addi slli</code> <code>rd, rs1, imm</code> · <code>li rd, imm</code> · <code>lw rd, off(rs1)</code> · <code>sw rs2, off(rs1)</code> · <code>beq bne blt bge rs1, rs2, label</code> · <code>j label</code> · <code>call label</code> (jumps and saves the return address in <code>x1</code>) · <code>ret</code> (jumps back to <code>x1</code>). Put words in memory with <code>.data 0x100 5 6 7</code>. Comments start with <code>#</code>.</p>
+    <p class="isa" style="margin-top:12px">Registers <code>x0</code>–<code>x15</code> (<code>x0</code> is always 0). Instructions: <code>add sub and or xor slt sll mul div</code> <code>rd, rs1, rs2</code> · <code>addi slli</code> <code>rd, rs1, imm</code> · <code>li rd, imm</code> · <code>lw rd, off(rs1)</code> · <code>sw rs2, off(rs1)</code> · <code>beq bne blt bge rs1, rs2, label</code> · <code>j label</code> · <code>call label</code> (jumps and saves the return address in <code>x1</code>) · <code>ret</code> (jumps back to <code>x1</code>). Put words in memory with <code>.data 0x100 5 6 7</code>. Comments start with <code>#</code>. Divide by zero, or a load or store to an address that isn't a multiple of 4 (or past 0xffff), raises an exception. Add a <code>handler:</code> label to catch it. The cycles each instruction takes are in the <a href="#lat">latency table</a>. Two integer units share the integer reservation stations. The L1 cache has 4 sets of 2 ways with 16-byte lines.</p>
   </div>
   <div>
     <h2>Core settings</h2>
@@ -288,32 +293,31 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
 </div></section>
 
 <section class="band"><div class="wrap">
-  <div class="cmp">
-    <h2>Same program, other cores</h2>
-    <div class="bars" id="bars"></div>
-    <p class="isa" style="margin-top:14px">Divide by zero, or a load or store to an address that isn't a multiple of 4 (or past 0xffff), raises an exception. Add a <code>handler:</code> label to catch it. The cycles each instruction takes are in the <a href="#lat">latency table</a>. Two integer units share the integer reservation stations. The L1 cache has 4 sets of 2 ways with 16-byte lines.</p>
-  </div>
+  <h2>Same program, other cores</h2>
+  <p class="lead" style="font-size:16px">How long this program takes on the core above, and on a few variations of it. Fewer cycles is better.</p>
+  <div class="bars" id="bars"></div>
 </div></section>
 
 <section class="band" style="padding-top:0" id="hw"><div class="wrap">
   <h2>The hardware, in one line each</h2>
+  <p class="lead" style="font-size:16px">The red numbers are the eight pipeline stages, the steps every instruction goes through. The other parts are tables and storage that those stages use.</p>
   <div class="hw">
     <div><b><i>1</i> Fetch</b><p>Reads the next few instructions from memory each cycle, following the branch predictor’s guesses.</p></div>
-    <div><b>Branch predictor</b><p>Guesses whether each branch will be taken, using a 2-bit counter per branch.</p></div>
-    <div><b>Branch target buffer</b><p>Remembers which addresses hold a branch, jump, call or return, and where it goes, so fetch can follow it straight away.</p></div>
-    <div><b>Return address stack</b><p>Remembers where each call should return to, so fetch knows where a ret goes before it runs.</p></div>
+    <div><b>Branch predictor<span class="use">used in 1</span></b><p>Guesses whether each branch will be taken, using a 2-bit counter per branch.</p></div>
+    <div><b>Branch target buffer<span class="use">used in 1</span></b><p>Remembers which addresses hold a branch, jump, call or return, and where it goes, so fetch can follow it straight away.</p></div>
+    <div><b>Return address stack<span class="use">used in 1</span></b><p>Remembers where each call should return to, so fetch knows where a ret goes before it runs.</p></div>
     <div><b><i>2</i> Decode</b><p>Works out what each instruction does and which registers it uses; it also catches jumps fetch missed.</p></div>
     <div><b><i>3</i> Rename & dispatch</b><p>Gives each result a fresh physical register, a reorder buffer slot and a reservation station.</p></div>
-    <div><b>Register map</b><p>Says which physical register currently holds each of x1 to x15.</p></div>
-    <div><b>Physical registers</b><p>The real storage for values; there are more of them than x registers, so instructions don’t clash over names.</p></div>
+    <div><b>Register map<span class="use">used in 3</span></b><p>Says which physical register currently holds each of x1 to x15.</p></div>
+    <div><b>Physical registers<span class="use">used in 3 and 7</span></b><p>The real storage for values; there are more of them than x registers, so instructions don’t clash over names.</p></div>
     <div><b><i>4</i> Reservation stations</b><p>Hold instructions until their inputs are ready, then issue them, in any order.</p></div>
     <div><b><i>5</i> Integer units</b><p>Two ALUs for add, logic, compare, branches, jumps and calls: 1 cycle each.</p></div>
     <div><b><i>5</i> Multiply / divide</b><p>Multiplies in 3 cycles (a new one can start every cycle) and divides in 8 (one at a time).</p></div>
     <div><b><i>5</i> Load / store unit</b><p>Works out memory addresses, and takes a load’s value straight from an older store to the same address.</p></div>
     <div><b><i>6</i> L1 data cache</b><p>A small, fast copy of recently used memory: 4 sets of 2 lines, 16 bytes each. A hit takes 2 cycles.</p></div>
-    <div><b>Main memory</b><p>Holds all the data; reaching it on a cache miss takes many cycles.</p></div>
+    <div><b>Main memory<span class="use">used in 6</span></b><p>Holds all the data; reaching it on a cache miss takes many cycles.</p></div>
     <div><b><i>7</i> Common data bus</b><p>Carries each finished result to the registers and to every instruction waiting for it.</p></div>
-    <div><b>Reorder buffer</b><p>Keeps every in-flight instruction in program order, so results can be made permanent in order.</p></div>
+    <div><b>Reorder buffer<span class="use">used in 3 and 8</span></b><p>Keeps every in-flight instruction in program order, so results can be made permanent in order.</p></div>
     <div><b><i>8</i> Commit</b><p>Makes the oldest finished results permanent, writes stores to memory, and takes exceptions.</p></div>
   </div>
 </div></section>
@@ -1014,7 +1018,7 @@ function rebuild(keep){
   const alt=[['This core',cfg,1],[cfg.eb?'Same, but beq / bne checked in execute':'Same, but beq / bne checked in decode',{...cfg,eb:cfg.eb?0:1}],['Same, but in-order issue',{...cfg,ooo:0}],['1-wide, in-order',{...cfg,ooo:0,w:1}]];
   const res=alt.map(([n,c,me])=>{const r=me?fin:runAll(P,c);return{n,me,cy:r.cycle,ipc:r.cycle?r.st.commit/r.cycle:0,done:r.done}});
   const mx=Math.max(...res.map(r=>r.cy),1);
-  $('bars').innerHTML=res.map(r=>`<div class="bar${r.me?' me':''}"><p><span>${r.n}</span><span><b>${r.cy}${r.done?'':'+'}</b> cycles · IPC ${r.ipc.toFixed(2)}</span></p><div><i style="width:${r.cy/mx*100}%"></i></div></div>`).join('');
+  $('bars').innerHTML=res.map(r=>`<div class="bar${r.me?' me':''}"><span>${r.n}</span><div><i style="width:${r.cy/mx*100}%"></i></div><em><b>${r.cy}${r.done?'':'+'}</b> cycles · IPC ${r.ipc.toFixed(2)}</em></div>`).join('');
   goto(Math.min(keep??0,total));
 }
 

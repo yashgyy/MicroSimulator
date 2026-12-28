@@ -14,7 +14,7 @@ function rebuild(keep){
   const alt=[['This core',cfg,1],[cfg.eb?'Same, but beq / bne checked in execute':'Same, but beq / bne checked in decode',{...cfg,eb:cfg.eb?0:1}],['Same, but in-order issue',{...cfg,ooo:0}],['1-wide, in-order',{...cfg,ooo:0,w:1}]];
   const res=alt.map(([n,c,me])=>{const r=me?fin:runAll(P,c);return{n,me,cy:r.cycle,ipc:r.cycle?r.st.commit/r.cycle:0,done:r.done}});
   const mx=Math.max(...res.map(r=>r.cy),1);
-  $('bars').innerHTML=res.map(r=>`<div class="bar${r.me?' me':''}"><p><span>${r.n}</span><span><b>${r.cy}${r.done?'':'+'}</b> cycles · IPC ${r.ipc.toFixed(2)}</span></p><div><i style="width:${r.cy/mx*100}%"></i></div></div>`).join('');
+  $('bars').innerHTML=res.map(r=>`<div class="bar${r.me?' me':''}"><span>${r.n}</span><div><i style="width:${r.cy/mx*100}%"></i></div><em><b>${r.cy}${r.done?'':'+'}</b> cycles · IPC ${r.ipc.toFixed(2)}</em></div>`).join('');
   goto(Math.min(keep??0,total));
 }
 
