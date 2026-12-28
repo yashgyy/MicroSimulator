@@ -1,5 +1,5 @@
 /* ---------- page ---------- */
-let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12,spec:0},S=null,total=0,sel=null,hov=null,hovPc=null,timer=null,exIdx=0,capped=false,anim=false,vert=false;
+let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12,spec:0},S=null,total=0,sel=null,hov=null,hovPc=null,escHold=undefined,timer=null,exIdx=0,capped=false,anim=false,vert=false;
 const CFG=['w','rob','iq','prf','ooo','eb','btb','ras','miss','spec'];
 const DEF={w:'2',rob:'16',iq:'3',prf:'32',ooo:'1',eb:'0',btb:'8',ras:'8',bp:'2bit',miss:'12',spec:'0'};
 
@@ -311,7 +311,7 @@ function trace(){
   for(const e of document.querySelectorAll('.tA,.tP,.tC'))e.classList.remove('tA','tP','tC');
   const d=id&&S.all[id-1];
   for(const el of [$('dia'),$('tl'),$('tw')])el.classList.toggle('tracing',!!d);
-  if(!d){for(const e of document.querySelectorAll('#dia .cl.tL'))e.classList.remove('tL');$('trace').innerHTML='Point at any instruction, or at a line of the program, to trace its data. Click to keep it.';return}
+  if(!d){for(const e of document.querySelectorAll('#dia .cl.tL'))e.classList.remove('tL');$('trace').innerHTML='Point at any instruction, or at a line of the program, to trace its data. Click to keep it; press Esc to clear.';return}
   const cons=S.all.filter(x=>x.st!=='X'&&x.deps?.includes(d.id)).map(x=>x.id);
   const tag=(ids,cls)=>{for(const i of ids)for(const e of document.querySelectorAll(`[data-id="${i}"]`))e.classList.add(cls)};
   tag([d.id],'tA');tag(d.deps||[],'tP');tag(cons,'tC');
@@ -447,9 +447,10 @@ const idAtPc=pc=>{const r=S.all.filter(d=>d.ins.pc===pc&&d.st!=='X');const f=r.f
 const pick=e=>{const t=e.target.closest('[data-id]');if(t)return +t.dataset.id;const l=e.target.closest('#dia [data-pc]');return l?idAtPc(+l.dataset.pc):null};
 document.addEventListener('click',e=>{const id=pick(e);if(id==null)return;sel=sel===id?null:id;render()});
 for(const id of['dia','tl','tw']){const el=$(id);
-  el.addEventListener('pointerover',e=>{const n=pick(e);if(n!==hov){hov=n;trace()}});
-  el.addEventListener('pointerleave',()=>{hov=null;if(hovPc!=null){hovPc=null;redrawDia()}trace()})}
+  el.addEventListener('pointerover',e=>{const n=pick(e);if(escHold!==undefined){if(n===escHold)return;escHold=undefined}if(n!==hov){hov=n;trace()}});
+  el.addEventListener('pointerleave',()=>{hov=null;escHold=undefined;if(hovPc!=null){hovPc=null;redrawDia()}trace()})}
 document.addEventListener('keydown',e=>{if(/TEXTAREA|SELECT|INPUT/.test(e.target.tagName))return;
+  if(e.key==='Escape'){if(sel!=null||hov!=null||hovPc!=null){e.preventDefault();escHold=hov;sel=null;hov=null;hovPc=null;render()}return}
   if(e.key==='ArrowRight'){e.preventDefault();stop();fwd()}else if(e.key==='ArrowLeft'){e.preventDefault();stop();goto(Math.max(0,S.cycle-1))}else if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();play()}});
 const ro=new ResizeObserver(()=>{const v=$('dg').clientWidth<880;if(v!==vert){vert=v;if(S)render()}});ro.observe($('dg'));
 
