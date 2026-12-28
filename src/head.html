@@ -122,7 +122,7 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .pbr{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pb .grow{flex:1}
 .pb #scrub{width:100%;margin-top:4px}
-.pbh{margin:2px 0 0;font-size:14px;color:var(--mut);max-width:none}
+.pbh{margin:2px 0 0;font-size:13px;color:var(--mut);max-width:none}
 .spd{display:inline-flex;align-items:center;gap:0;border:1.5px solid var(--ink);border-radius:6px;overflow:hidden;background:var(--pan)}
 .spl{font-size:13px;color:var(--mut);padding:0 10px}
 .sb{min-height:41px;padding:0 12px;border:0;border-left:1px solid var(--ln);background:var(--pan);color:var(--ink);font:600 15px "Schibsted Grotesk",system-ui,sans-serif;cursor:pointer}
@@ -198,6 +198,9 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 #dia .cl{cursor:pointer}
 .trace .dim{color:var(--mut);font-size:13.5px}
 .trace .sx{margin:0 2px}
+.sm2{zoom:.9}
+.trbar.on{position:sticky;top:0;z-index:6;box-shadow:0 4px 14px rgb(0 0 0/.12)}
+@media(max-width:880px){.trbar.on .lg2{display:none}.trbar.on .trace{margin:0}}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
 .legend i{display:inline-block;vertical-align:middle;margin-right:6px}
 .under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
@@ -317,7 +320,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <p class="pbh" id="pbh">Step moves one clock cycle. Play steps on its own: fast is 2 cycles a second, normal 1, and slow walks through each stage of a cycle with a short explanation. Drag the slider to jump to any cycle.</p>
   </div>
   <div class="legend"><span><i style="width:26px;height:3px;background:var(--acc)"></i>path used this cycle</span><span><i style="width:26px;height:0;border-top:3px dashed var(--acc)"></i>wrong guess or exception</span><span><i class="lg-t"></i>each instruction keeps its own colour</span><span><i class="lg-n"></i>moved this cycle</span></div>
-  <div class="under">
+  <div class="under sm2">
     <div class="card"><h3>What each stage did this cycle</h3><ol class="stg" id="stages"></ol></div>
     <div class="card why" id="why"></div>
     <div class="card"><h3>Physical registers</h3><div id="prfv"></div></div>
@@ -325,7 +328,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
   </div>
 </div></main>
 
-<section class="band" style="padding-top:0"><div class="wrap">
+<section class="band sm2" style="padding-top:0"><div class="wrap">
   <h2>Pipeline timeline</h2>
   <div class="key">
     <span><b style="background:var(--soft)">F</b>fetch</span><span><b style="background:var(--soft)">D</b>decode</span><span><b style="background:var(--soft)">R</b>rename</span><span><b style="box-shadow:inset 0 0 0 1.5px var(--acc);color:var(--acc)">I</b>issue</span><span><b style="background:var(--accs)">E</b>execute</span><span><b style="background:var(--acc);color:#fff">W</b>write back</span><span><b style="background:var(--ink);color:var(--bg)">C</b>commit</span><span><b style="color:var(--acc)">✕</b>thrown away</span><span><b style="background:var(--acc);color:#fff">!</b>exception</span>
@@ -333,13 +336,13 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
   <div class="tlw" id="tlw"><table class="tl" id="tl"></table></div>
 </div></section>
 
-<section class="band" style="padding-top:0"><div class="wrap">
+<section class="band sm2" style="padding-top:0"><div class="wrap">
   <h2>Where the time went</h2>
   <p class="lead" style="font-size:16px">Each bar is one instruction, from fetch to commit, split by what it was doing. Long red-pink parts mean it was waiting for an input; long dark parts mean it had finished but was waiting for older instructions to commit.</p>
   <div class="tw" id="tw"></div>
 </div></section>
 
-<section class="band" style="padding-top:0" id="lat"><div class="wrap">
+<section class="band sm2" style="padding-top:0" id="lat"><div class="wrap">
   <h2>Instruction latencies</h2>
   <p class="lead" style="font-size:16px">Latency is the number of cycles an instruction spends in its execution unit. A dependent instruction can issue in the very next cycle, so a chain of adds runs one per cycle. On top of this, every instruction spends at least a cycle each in fetch, decode, rename, issue, write back and commit.</p>
   <div class="ltw"><table class="lt">
@@ -358,14 +361,14 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
   </table></div>
 </div></section>
 
-<section class="band"><div class="wrap">
+<section class="band sm2"><div class="wrap">
   <h2>Same program, other cores</h2>
   <p class="lead" style="font-size:16px">How long this program takes on the core above, and on a few variations of it. Fewer cycles is better.</p>
   <div class="bars" id="bars"></div>
 </div></section>
 
-<section class="band" style="padding-top:0" id="hw"><div class="wrap">
-  <h2>The hardware, in one line each</h2>
+<section class="band sm2" style="padding-top:0" id="hw"><div class="wrap">
+  <h2>Hardware units</h2>
   <p class="lead" style="font-size:16px">The red numbers are the eight pipeline stages, the steps every instruction goes through. The other parts are tables and storage that those stages use.</p>
   <div class="hw">
     <div><b><i>1</i> Fetch</b><p>Reads the next few instructions from memory each cycle, following the branch predictor’s guesses.</p></div>

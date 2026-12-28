@@ -311,6 +311,7 @@ function trace(){
   for(const e of document.querySelectorAll('.tA,.tP,.tC'))e.classList.remove('tA','tP','tC');
   const d=id&&S.all[id-1];
   for(const el of [$('dia'),$('tl'),$('tw')])el.classList.toggle('tracing',!!d);
+  document.querySelector('.trbar').classList.toggle('on',!!d);
   if(!d){for(const e of document.querySelectorAll('#dia .cl.tL'))e.classList.remove('tL');$('trace').innerHTML='Point at any instruction, or at a line of the program, to trace its data. Click to keep it; press Esc to clear.';return}
   const cons=S.all.filter(x=>x.st!=='X'&&x.deps?.includes(d.id)).map(x=>x.id);
   const tag=(ids,cls)=>{for(const i of ids)for(const e of document.querySelectorAll(`[data-id="${i}"]`))e.classList.add(cls)};
