@@ -55,13 +55,14 @@ function codeBox(x,y,w,h){
   L.slice(s0,s0+rows).forEach((l,i)=>{const yy=y+3+i*18;
     if(l.lab){o+=T(x+24,yy+13,l.lab+':','dim');if(fnL.has(l.lab))o+=T(x+24+(l.lab.length+2)*7.8,yy+13,'(function)','sm');return}
     const I=l.I,lv=live[I.pc]||[],gn=gone[I.pc]||[];
-    o+=`<g class="cl${lv.length?' in':''}" data-pc="${I.pc}"${lv.length?` style="--h:${hue(lv[0].id)}"`:''}><rect x="${x+2}" y="${yy}" width="${w-4}" height="17" rx="2"/></g>`;
+    o+=`<g class="cl${lv.length?' in':''}" data-pc="${I.pc}"${lv.length?` style="--h:${hue(lv[0].id)}"`:''}><rect x="${x+2}" y="${yy}" width="${w-4}" height="17" rx="2"/>`;
     if(I.pc===S.pc&&!S.done)o+=T(x+7,yy+13,'▶','hot');else if(retAt.has(I.pc))o+=`<text x="${x+5}" y="${yy+13}" class="hot"><title>A ret will come back here (it is on the return address stack)</title>↩</text>`;
     const chips=[...lv.map(d=>[d,0]),...gn.map(d=>[d,1])].slice(0,3);
     let cx=x+w-5,cw0=chips.reduce((a,[d,g])=>a+(String(d.id).length+(g?2:1))*7.2+11,0);
     o+=T(x+20,yy+13,hex(I.pc*4),'rk')+T(x+64,yy+13,tr(I.text,Math.floor((w-70-cw0)/7.3)));
     for(const[d,g]of chips.reverse()){const t=(g?'✕':'')+'#'+d.id,cw=t.length*7.2+8;cx-=cw;
       o+=`<g class="rw${g?' xx':''}${sel===d.id?' on':''}" data-id="${d.id}" data-k="code" style="--h:${hue(d.id)}"><title>#${d.id} ${g?'thrown away':esc(d.st)}</title><rect x="${cx}" y="${yy+1}" width="${cw}" height="15" rx="3"/>${T(cx+4,yy+12.5,t,'ck')}</g>`;cx-=3}
+    o+='</g>';
   });
   if(L.length>rows)o+=T(x+w-6,y+h+14,`lines ${s0+1}–${Math.min(L.length,s0+rows)} of ${L.length}`,'sm','end');
   return o;
@@ -310,7 +311,7 @@ function trace(){
   for(const e of document.querySelectorAll('.tA,.tP,.tC'))e.classList.remove('tA','tP','tC');
   const d=id&&S.all[id-1];
   for(const el of [$('dia'),$('tl'),$('tw')])el.classList.toggle('tracing',!!d);
-  if(!d){for(const e of document.querySelectorAll('#dia .cl.tL'))e.classList.remove('tL');$('trace').innerHTML='Hover over an instruction, or tap one, to see what it depends on and what depends on it.';return}
+  if(!d){for(const e of document.querySelectorAll('#dia .cl.tL'))e.classList.remove('tL');$('trace').innerHTML='Point at any instruction, or at a line of the program, to trace its data. Click to keep it.';return}
   const cons=S.all.filter(x=>x.st!=='X'&&x.deps?.includes(d.id)).map(x=>x.id);
   const tag=(ids,cls)=>{for(const i of ids)for(const e of document.querySelectorAll(`[data-id="${i}"]`))e.classList.add(cls)};
   tag([d.id],'tA');tag(d.deps||[],'tP');tag(cons,'tC');
@@ -441,9 +442,12 @@ $('scrub').oninput=e=>{stop();goto(+e.target.value)};
 $('ex').onchange=e=>{stop();exIdx=+e.target.value;const x=EXAMPLES[exIdx];for(const[k,v]of Object.entries({...DEF,...x.cfg}))$(k).value=String(v);$('src').value=x.src;sel=null;rebuild(x.cyc);tip()};
 let deb;$('src').oninput=()=>{stop();clearTimeout(deb);deb=setTimeout(()=>{sel=null;rebuild(0);tip()},350)};
 for(const k of[...CFG,'bp'])$(k).onchange=()=>{stop();rebuild(S?S.cycle:0)};
-document.addEventListener('click',e=>{const t=e.target.closest('[data-id]');if(!t)return;const id=+t.dataset.id;sel=sel===id?null:id;render()});
+/* a program line stands for its instruction: the one in flight if there is one, otherwise the latest that ran */
+const idAtPc=pc=>{const r=S.all.filter(d=>d.ins.pc===pc&&d.st!=='X');const f=r.find(d=>d.st!=='C');return (f||r[r.length-1])?.id??null};
+const pick=e=>{const t=e.target.closest('[data-id]');if(t)return +t.dataset.id;const l=e.target.closest('#dia [data-pc]');return l?idAtPc(+l.dataset.pc):null};
+document.addEventListener('click',e=>{const id=pick(e);if(id==null)return;sel=sel===id?null:id;render()});
 for(const id of['dia','tl','tw']){const el=$(id);
-  el.addEventListener('pointerover',e=>{const t=e.target.closest('[data-id]'),n=t?+t.dataset.id:null;if(n!==hov){hov=n;trace()}});
+  el.addEventListener('pointerover',e=>{const n=pick(e);if(n!==hov){hov=n;trace()}});
   el.addEventListener('pointerleave',()=>{hov=null;if(hovPc!=null){hovPc=null;redrawDia()}trace()})}
 document.addEventListener('keydown',e=>{if(/TEXTAREA|SELECT|INPUT/.test(e.target.tagName))return;
   if(e.key==='ArrowRight'){e.preventDefault();stop();fwd()}else if(e.key==='ArrowLeft'){e.preventDefault();stop();goto(Math.max(0,S.cycle-1))}else if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();play()}});

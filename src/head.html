@@ -77,8 +77,8 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .rw.xx rect{fill:none;stroke:var(--acc);stroke-dasharray:3 2}
 .rw.xx text{fill:var(--acc)}
 .ck{font-size:11px}
-.cl rect{fill:transparent}
-.cl.in rect{fill:light-dark(hsl(var(--h) 80% 92%),hsl(var(--h) 32% 23%))}
+.cl>rect{fill:transparent}
+.cl.in>rect{fill:light-dark(hsl(var(--h) 80% 92%),hsl(var(--h) 32% 23%))}
 .pc rect{fill:none;stroke:var(--ln)}
 .pc text{font-size:10.5px}
 .pc.pf text{fill:var(--mut);opacity:.6}
@@ -185,12 +185,17 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .what::after{content:"";position:absolute;inset:-12px}
 .what:hover{background:var(--acc);color:var(--pan)}
 @media(max-width:600px){.mv.pr thead{display:none}.mv.pr tr{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:7px 0;border-bottom:1px solid var(--ln)}.mv.pr td{border:0;padding:0 6px}.mv.pr td:nth-child(3),.mv.pr td:nth-child(4){grid-column:1/-1;font-size:13.5px}.mv.pr td:nth-child(3){padding-top:3px}}
-.cl.tL rect{fill:light-dark(hsl(var(--h) 80% 88%),hsl(var(--h) 32% 28%));stroke:var(--acc);stroke-width:2.2}
-.lg2{margin-top:6px}.lg2 b{color:var(--ink);font-weight:600}
-.kA,.kL,.kF{display:inline-block;width:16px;height:14px;vertical-align:middle;margin:0 4px;border-radius:2px}
-.kA{background:light-dark(hsl(200 72% 82%),hsl(200 32% 35%));border:1.5px solid var(--acc)}
-.kL{border:2.2px solid var(--acc)}
-.kF{background:light-dark(hsl(200 72% 82%),hsl(200 32% 35%));opacity:.28}
+.cl.tL>rect{fill:light-dark(hsl(var(--h) 80% 88%),hsl(var(--h) 32% 28%));stroke:var(--acc);stroke-width:2.2}
+.trbar{background:var(--pan);border:1px solid var(--ln);border-radius:10px;padding:8px 14px;margin:0 0 8px}
+.trbar .trace{margin:0 0 6px;min-height:22px}
+.lg2{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13.5px;color:var(--mut)}
+.lg2 span{display:inline-flex;align-items:center;gap:6px}
+.sx{font:600 12.5px "JetBrains Mono",monospace;font-style:normal;color:var(--ink);padding:1px 6px;border-radius:3px;background:light-dark(hsl(var(--h) 72% 87%),hsl(var(--h) 32% 31%));border:1.5px solid transparent}
+.sx.sl{background:light-dark(hsl(200 80% 88%),hsl(200 32% 28%));border:2px solid var(--acc);font-weight:400}
+.sx.sp{border:2.2px solid var(--ink)}
+.sx.sc{border:2.2px dashed var(--acc)}
+.sx.sf{opacity:.3}
+#dia .cl{cursor:pointer}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
 .legend i{display:inline-block;vertical-align:middle;margin-right:6px}
 .under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
@@ -290,6 +295,10 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
 
 <main class="band" style="padding-top:8px"><div class="wrap">
   <div class="figs" id="figs" style="margin-bottom:14px"></div>
+  <div class="trbar">
+    <p class="trace" id="trace"></p>
+    <div class="lg2"><span><i class="sx sa" style="--h:200">#3 div</i>the one you point at</span><span><i class="sx sl">0x008 div x3, x1, x2</i>its line in the program</span><span><i class="sx sp" style="--h:60">#1 li</i>gives it a value</span><span><i class="sx sc" style="--h:330">#5 add</i>uses its value</span><span><i class="sx sf" style="--h:120">#2 li</i>not related</span></div>
+  </div>
   <div class="dg" id="dg"><svg id="dia" viewBox="0 0 1000 900" role="img" aria-label="Schematic of the processor core: instruction queue, reorder buffer, registers, reservation stations, execution units and the common data bus"></svg></div>
   <div class="pb" id="pb">
     <div class="pbr">
@@ -305,9 +314,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Drag to jump to any cycle">
     <p class="pbh" id="pbh">Step moves one clock cycle. Play steps on its own: fast is 2 cycles a second, normal 1, and slow walks through each stage of a cycle with a short explanation. Drag the slider to jump to any cycle.</p>
   </div>
-  <p class="trace" id="trace"></p>
   <div class="legend"><span><i style="width:26px;height:3px;background:var(--acc)"></i>path used this cycle</span><span><i style="width:26px;height:0;border-top:3px dashed var(--acc)"></i>wrong guess or exception</span><span><i class="lg-t"></i>each instruction keeps its own colour</span><span><i class="lg-n"></i>moved this cycle</span></div>
-  <div class="legend lg2"><b>Hover over an instruction:</b><span><i class="kA"></i>the instruction</span><span><i class="kL"></i>its line in the program</span><span><i class="kP"></i>an instruction it reads from</span><span><i class="kC"></i>an instruction that uses its result</span><span><i class="kF"></i>not related</span></div>
   <div class="under">
     <div class="card"><h3>What each stage did this cycle</h3><ol class="stg" id="stages"></ol></div>
     <div class="card why" id="why"></div>
