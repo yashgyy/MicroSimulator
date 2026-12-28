@@ -319,8 +319,15 @@ function trace(){
   let line=document.querySelector(`#dia .cl[data-pc="${d.ins.pc}"]`);
   if(!line&&hovPc!==d.ins.pc){hovPc=d.ins.pc;redrawDia();trace();return}
   if(line){line.classList.add('tL');line.style.setProperty('--h',hue(d.id))}
-  const ins=(d.src||[]).filter(s=>s.r).map(s=>s.from?`x${s.r} from #${s.from}`:`x${s.r} (already committed)`);
-  $('trace').innerHTML=`<b>#${d.id} ${esc(d.ins.text)}</b> · `+(d.src?(ins.length?`reads ${esc(ins.join(', '))} <i class="kP"></i>`:'reads no registers'):'not renamed yet')+(cons.length?` · its result feeds ${cons.map(i=>'#'+i).join(', ')} <i class="kC"></i>`:hasDest(d.ins)?' · nothing uses its result yet':'');
+  // say it in words, naming each instruction with its text and colour
+  const nm=(x,k)=>`<span class="sx ${k}" style="--h:${hue(x.id)}">#${x.id} ${esc(x.ins.text)}</span>`;
+  const srcs=[];for(const s of d.src||[])if(s.r&&!srcs.some(t=>t.r===s.r))srcs.push({...s,n:(d.src||[]).filter(t=>t.r===s.r).length});
+  const rd=srcs.map(s=>{const p=s.from&&S.all[s.from-1];const two=s.n>1?' (both inputs)':'';
+    return p?`x${s.r}${two} from ${nm(p,'sp')}${p.st==='IQ'||p.st==='EX'?' <span class="dim">not ready yet</span>':''}`:`x${s.r}${two}, already committed`});
+  const head=`<b>#${d.id} ${esc(d.ins.text)}</b>`;
+  const a=!d.src?'not renamed yet, so its inputs aren’t known':srcs.length?`gets ${rd.join(' and ')}`:'reads no registers';
+  const b=cons.length?`its result is used by ${cons.map(i=>nm(S.all[i-1],'sc')).join(' ')}`:hasDest(d.ins)?'nothing uses its result yet':'';
+  $('trace').innerHTML=[head,a,b].filter(Boolean).join(' · ');
 }
 
 /* ---------- where the time went ---------- */
