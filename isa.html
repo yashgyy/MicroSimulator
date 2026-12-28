@@ -57,6 +57,7 @@ li{margin:4px 0}
   <li><code>x0</code> is always 0. Writing to it does nothing.</li>
   <li><code>call</code> puts the return address in <code>x1</code>, and <code>ret</code> jumps to the address in <code>x1</code>. Any other register can be used freely.</li>
   <li>Arithmetic wraps around at 32 bits, as in hardware.</li>
+  <li>There are 16 more registers for decimals (floating point), <code>f0</code> to <code>f15</code>. Unlike <code>x0</code>, <code>f0</code> is an ordinary register. Only the floating-point instructions below use them.</li>
 </ul>
 
 <h2>Instructions</h2>
@@ -90,6 +91,16 @@ li{margin:4px 0}
     <tr class="g"><td colspan="4">Functions</td></tr>
     <tr><td class="s">call label</td><td>x1 = the address of the next instruction, then go to label</td><td class="s">call square</td><td class="n">1</td></tr>
     <tr><td class="s">ret</td><td>Go to the address in x1</td><td class="s">ret</td><td class="n">1</td></tr>
+    <tr class="g"><td colspan="4">Floating point (decimals)</td></tr>
+    <tr><td class="s">fadd fd, fs1, fs2</td><td>fd = fs1 + fs2</td><td class="s">fadd f3, f1, f2</td><td class="n">3</td></tr>
+    <tr><td class="s">fsub fd, fs1, fs2</td><td>fd = fs1 − fs2</td><td class="s">fsub f3, f1, f2</td><td class="n">3</td></tr>
+    <tr><td class="s">fmul fd, fs1, fs2</td><td>fd = fs1 × fs2. Pipelined.</td><td class="s">fmul f3, f1, f2</td><td class="n">4</td></tr>
+    <tr><td class="s">fdiv fd, fs1, fs2</td><td>fd = fs1 ÷ fs2. Not pipelined: one at a time. Dividing by zero raises an exception.</td><td class="s">fdiv f3, f1, f2</td><td class="n">12</td></tr>
+    <tr><td class="s">fli fd, imm</td><td>fd = imm, which can be a decimal</td><td class="s">fli f1, 2.5</td><td class="n">1</td></tr>
+    <tr><td class="s">flw fd, imm(rs1)</td><td>fd = the word at address rs1 + imm, as a decimal</td><td class="s">flw f1, 0(x1)</td><td class="n">3 on a hit</td></tr>
+    <tr><td class="s">fsw fs2, imm(rs1)</td><td>The word at address rs1 + imm = fs2</td><td class="s">fsw f1, 0(x1)</td><td class="n">1</td></tr>
+    <tr><td class="s">fcvt fd, rs1</td><td>fd = rs1 as a decimal</td><td class="s">fcvt f1, x1</td><td class="n">2</td></tr>
+    <tr><td class="s">fcvt rd, fs1</td><td>rd = fs1 with the fraction cut off (3.7 → 3, −3.7 → −3)</td><td class="s">fcvt x1, f1</td><td class="n">2</td></tr>
   </tbody>
 </table></div>
 <p>Comparisons treat values as signed: −1 is less than 0.</p>
@@ -97,7 +108,7 @@ li{margin:4px 0}
 <h2>Memory</h2>
 <ul>
   <li>Memory holds 32-bit words at byte addresses from <code>0x0000</code> to <code>0xfffc</code>. Each word is 4 bytes, so a word's address must be a multiple of 4.</li>
-  <li>Memory starts as all zeros. Put values in it with <code>.data</code>, followed by the first address and then the words: <code>.data 0x100 5 6 7</code> puts 5 at 0x100, 6 at 0x104 and 7 at 0x108.</li>
+  <li>Memory starts as all zeros. Put values in it with <code>.data</code>, followed by the first address and then the words: <code>.data 0x100 5 6 7</code> puts 5 at 0x100, 6 at 0x104 and 7 at 0x108. Decimals such as <code>1.5</code> can be stored too, for <code>flw</code> to read; <code>lw</code> of a decimal gets it with the fraction cut off.</li>
   <li>A load takes 1 cycle to work out the address, plus 2 cycles on an L1 cache hit or the miss penalty on a miss. A load straight after a store to the same address takes the value from the store in 2 cycles.</li>
   <li>A load normally waits until every older store knows its address. With <b>Loads past unknown stores</b> set to <b>Go ahead</b>, it reads memory straight away instead; if an older store then turns out to write the same address, the load is replayed: it and everything after it are thrown away and fetched again.</li>
   <li>The cache has 4 sets of 2 lines, each line 16 bytes (4 words). The set is chosen by address: 0x100–0x10f goes in set 0, 0x110–0x11f in set 1, and so on, starting again at set 0 every 0x40 bytes.</li>

@@ -1,7 +1,7 @@
 /* ---------- page ---------- */
-let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12,spec:0},S=null,total=0,sel=null,hov=null,hovPc=null,escHold=undefined,timer=null,exIdx=0,capped=false,anim=false,vert=false;
-const CFG=['w','rob','iq','prf','ooo','eb','btb','ras','miss','spec'];
-const DEF={w:'2',rob:'16',iq:'3',prf:'32',ooo:'1',eb:'0',btb:'8',ras:'8',bp:'2bit',miss:'12',spec:'0'};
+let P=null,cfg={w:2,rob:16,iq:3,prf:32,fprf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12,spec:0},S=null,total=0,sel=null,hov=null,hovPc=null,escHold=undefined,timer=null,exIdx=0,capped=false,anim=false,vert=false;
+const CFG=['w','rob','iq','prf','fprf','ooo','eb','btb','ras','miss','spec'];
+const DEF={w:'2',rob:'16',iq:'3',prf:'32',fprf:'32',ooo:'1',eb:'0',btb:'8',ras:'8',bp:'2bit',miss:'12',spec:'0'};
 
 function readCfg(){for(const k of CFG)cfg[k]=+$(k).value;cfg.bp=$('bp').value}
 function goto(k){S=init(P,cfg);while(S.cycle<k&&!S.done)step(S);render()}
@@ -21,7 +21,7 @@ function rebuild(keep){
 const hue=id=>(id*67)%360;
 const tr=(s,n)=>s.length>n?s.slice(0,Math.max(1,n-1))+'…':s;
 const T=(x,y,s,cls='',a)=>`<text x="${x}" y="${y}"${cls?` class="${cls}"`:''}${a?` text-anchor="${a}"`:''}>${esc(s)}</text>`;
-function vtxt(d){const I=d.ins;if(I.t==='B')return d.taken?'taken':'not taken';if(I.t==='J')return 'jump';if(I.t==='RT')return d.next!=null?`back to ${hex(d.next*4)}`:'';if(I.t==='C')return d.val!=null?`x1 = ${hex(d.val)} (return address)`:'';if(I.t==='S')return `${d.sval} → ${hex(d.addr)}`;return hasDest(I)?`x${I.rd} = ${d.val}`:''}
+function vtxt(d){const I=d.ins;if(I.t==='B')return d.taken?'taken':'not taken';if(I.t==='J')return 'jump';if(I.t==='RT')return d.next!=null?`back to ${hex(d.next*4)}`:'';if(I.t==='C')return d.val!=null?`x1 = ${hex(d.val)} (return address)`:'';if(I.t==='S')return `${fv(d.sval,I.op==='fsw')} → ${hex(d.addr)}`;return hasDest(I)?VR(I.rd,d.val):''}
 const ftag=d=>d.btbMiss?'not in BTB':d.ins.t==='B'?(d.predT?'guess T':'guess NT'):d.ins.t==='RT'?(d.rasSrc==='none'?'no guess':`${d.rasSrc==='ras'?'RAS':'BTB'} → ${hex(d.predNext*4)}`):d.ins.t==='C'?(S.cfg.ras?'push RAS':'BTB hit'):d.ins.t==='J'&&S.cfg.btb?'BTB hit':'';
 const isWait=(d,c)=>d.st==='IQ'&&!d.src.every(s=>ready(s,c+1));
 const NEW=/[FDRIWC!]/;
@@ -78,23 +78,25 @@ function predBox(x,y,w,max){
   o+=T(x+10,y+h-8,`${S.st.mis} of ${S.st.br} guesses wrong`,'sm');
   return {o:`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+o,h};
 }
-function regMap(x,y,w,cols){
-  const cw=w/cols,rows=Math.ceil((REGS-1)/cols);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${rows*21.3}"/>`;
-  for(let r=1;r<REGS;r++){const i=r-1,cx=x+(i%cols)*cw,cy=y+Math.floor(i/cols)*21.3,p=S.map[r],ren=p!==S.cmap[r],d=ren&&S.pw[p];
+const mapH=(fp,cols)=>Math.ceil((fp?REGS:REGS-1)/cols)*21.3;
+function regMap(x,y,w,cols,fp){
+  const cw=w/cols,lo=fp?REGS:1,n=fp?REGS:REGS-1,rows=Math.ceil(n/cols);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${rows*21.3}"/>`;
+  for(let r=lo;r<lo+n;r++){const i=r-lo,cx=x+(i%cols)*cw,cy=y+Math.floor(i/cols)*21.3,p=S.map[r],ren=p!==S.cmap[r],d=ren&&S.pw[p];
     if(i%cols)o+=`<line class="sep" x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy+21.3}"/>`;
-    const body=`<title>x${r}: committed value ${archVal(S,r)} in p${S.cmap[r]}${ren?`; newer instructions use p${p}`:''}</title>${T(cx+5,cy+15,`x${r}`,'rk')}${T(cx+cw-5,cy+15,ren?`→p${p}`:String(archVal(S,r)),ren?'r':'','end')}`;
+    const body=`<title>${RN(r)}: committed value ${fv(archVal(S,r),fp)} in ${PN(S.cmap[r])}${ren?`; newer instructions use ${PN(p)}`:''}</title>${T(cx+5,cy+15,RN(r),'rk')}${T(cx+cw-5,cy+15,ren?`→${PN(p)}`:fv(archVal(S,r),fp),ren?'r':'','end')}`;
     o+=d?`<g class="${rowCls(d)}" data-id="${d.id}" data-k="reg" style="--h:${hue(d.id)}"><rect x="${cx+1}" y="${cy+1}" width="${cw-2}" height="19.3"/>${body}</g>`:`<g>${body}</g>`}
   for(let i=1;i<rows;i++)o+=`<line class="sep" x1="${x}" y1="${y+i*21.3}" x2="${x+w}" y2="${y+i*21.3}"/>`;
   return o;
 }
-function prfBox(x,y,w){
-  const N=S.cfg.prf,cw=w/8,fr=new Set(S.free),arch=new Set(S.cmap);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${Math.ceil(N/8)*17}"/>`;
-  for(let p=0;p<N;p++){const cx=x+(p%8)*cw,cy=y+Math.floor(p/8)*17,d=S.pw[p];
-    let cls='pa',tip=`p${p}: holds x${S.cmap.indexOf(p)} = ${S.prf[p]} (committed)`;
-    if(fr.has(p)){cls='pf';tip=`p${p}: free`}
-    else if(!arch.has(p)&&d){cls=d.st==='WB'?'pd':'pp';tip=d.st==='WB'?`p${p}: x${d.ins.rd} = ${d.val} from #${d.id}, not committed yet`:`p${p}: waiting for #${d.id} ${d.ins.op}`}
+const FN=()=>S.cfg.fprf||32,prfH=fp=>Math.ceil((fp?FN():S.cfg.prf)/8)*17;
+function prfBox(x,y,w,fp){
+  const lo=fp?S.cfg.prf:0,N=fp?FN():S.cfg.prf,cw=w/8,fr=new Set(fp?S.ffree:S.free),arch=new Set(S.cmap);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${prfH(fp)}"/>`;
+  for(let i=0;i<N;i++){const p=lo+i,cx=x+(i%8)*cw,cy=y+Math.floor(i/8)*17,d=S.pw[p];
+    let cls='pa',tip=`${PN(p)}: holds ${VR(S.cmap.indexOf(p),S.prf[p])} (committed)`;
+    if(fr.has(p)){cls='pf';tip=`${PN(p)}: free`}
+    else if(!arch.has(p)&&d){cls=d.st==='WB'?'pd':'pp';tip=d.st==='WB'?`${PN(p)}: ${VR(d.ins.rd,d.val)} from #${d.id}, not committed yet`:`${PN(p)}: waiting for #${d.id} ${d.ins.op}`}
     const live=cls==='pp'||cls==='pd';
-    o+=`<g class="pc ${cls}${live&&sel===d.id?' on':''}"${live?` data-id="${d.id}" style="--h:${hue(d.id)}"`:''}><title>${esc(tip)}</title><rect x="${cx+1.5}" y="${cy+1.5}" width="${cw-3}" height="14"/>${T(cx+cw/2,cy+12.5,`p${p}`,'','middle')}</g>`}
+    o+=`<g class="pc ${cls}${live&&sel===d.id?' on':''}"${live?` data-id="${d.id}" style="--h:${hue(d.id)}"`:''}><title>${esc(tip)}</title><rect x="${cx+1.5}" y="${cy+1.5}" width="${cw-3}" height="14"/>${T(cx+cw/2,cy+12.5,PN(p),'','middle')}</g>`}
   return o;
 }
 function unitBox(g,x,y,w,h,c,short){
@@ -111,7 +113,7 @@ function unitBox(g,x,y,w,h,c,short){
 const CMH=50;
 function commitBox(x,y,w){
   const c=S.cycle,cm=S.cm||[],n=Math.floor((w-16)/7.2);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${CMH}"/>`;
-  const eff=(d,long)=>{const I=d.ins,r=d.pd!=null?`x${I.rd} = ${d.val}`:I.t==='S'?`${hex(d.addr)} = ${d.sval}`:'';return long?`#${d.id} ${I.op}${r?' → '+r:' ✓'}${d.old?`, frees p${d.old}`:I.t==='S'?' in memory':''}`:`#${d.id} ${r||I.op+' ✓'}`};
+  const eff=(d,long)=>{const I=d.ins,r=d.pd!=null?VR(I.rd,d.val):I.t==='S'?`${hex(d.addr)} = ${fv(d.sval,I.op==='fsw')}`:'';return long?`#${d.id} ${I.op}${r?' → '+r:' ✓'}${d.old?`, frees ${PN(d.old)}`:I.t==='S'?' in memory':''}`:`#${d.id} ${r||I.op+' ✓'}`};
   if(S.excNow){const d=S.excNow.d;o+=`<g class="rw on" data-id="${d.id}" data-k="p"><rect x="${x+2}" y="${y+2}" width="${w-4}" height="24"/>${T(x+8,y+18.5,tr(`⚠ #${d.id} ${d.ins.op}: ${d.exc}`,n))}</g>`}
   else if(cm.length){const cw=(w-4)/cm.length,m=Math.floor((cw-10)/7.2);cm.forEach((d,i)=>o+=chip(d,x+2+i*cw,y+2,cw-2,24,tr(eff(d,cm.length===1),m)))}
   else o+=T(x+10,y+18.5,'nothing commits this cycle','dim');
@@ -135,10 +137,12 @@ function memRows(x,y,w){
 }
 // one line per cache event this cycle, in plain words
 function cacheLines(){
-  return S.cacheEv.map(e=>e.k==='hit'?`#${e.id} ${hex(e.addr)}: hit = ${e.val}`:e.k==='miss'?`#${e.id} ${hex(e.addr)}: miss, due c${e.arrive}`:e.k==='wait'?`#${e.id} ${hex(e.addr)}: waits, c${e.arrive}`:e.k==='fill'?`line ${hex(e.ln<<4)} arrived`:e.k==='store'?`#${e.id} sw ${hex(e.addr)} = ${e.val}`:`#${e.id} ${hex(e.addr)} = ${e.val} from #${e.from}`);
+  return S.cacheEv.map(e=>e.k==='hit'?`#${e.id} ${hex(e.addr)}: hit = ${fv(e.val)}`:e.k==='miss'?`#${e.id} ${hex(e.addr)}: miss, due c${e.arrive}`:e.k==='wait'?`#${e.id} ${hex(e.addr)}: waits, c${e.arrive}`:e.k==='fill'?`line ${hex(e.ln<<4)} arrived`:e.k==='store'?`#${e.id} ${e.op} ${hex(e.addr)} = ${fv(e.val)}`:`#${e.id} ${hex(e.addr)} = ${fv(e.val)} from #${e.from}`);
 }
 const robFmt=(cols,c)=>d=>{const w=isWait(d,c),m=MARK[d.st]||(w?'…':'○');return[cols===1?`#${d.id} ${d.ins.text}`:cols===2?`#${d.id} ${d.ins.op}`:`#${d.id}`,cols===1?(d.st==='WB'?(d.exc?'error':'done'):d.st==='EX'?'run':w?'wait':'ready'):(d.exc&&d.st==='WB'?'⚠':m),w]};
-const G=[{g:'alu',x:90,w:200,rs:'integer',name:'Integer units ×2',short:'Integer'},{g:'mul',x:330,w:180,rs:'mul / div',name:'Multiply / divide',short:'Mul / div'},{g:'mem',x:550,w:190,rs:'load / store',name:'Load / store unit',short:'Ld / st'}];
+const G3=[{g:'alu',x:90,w:200,rs:'integer',name:'Integer units ×2',short:'Integer'},{g:'mul',x:330,w:180,rs:'mul / div',name:'Multiply / divide',short:'Mul / div'},{g:'mem',x:550,w:190,rs:'load / store',name:'Load / store unit',short:'Ld / st'}];
+const G4=[{g:'alu',x:90,w:150,rs:'integer',name:'Integer ×2',short:'Integer'},{g:'mul',x:258,w:136,rs:'mul / div',name:'Mul / div',short:'Mul/div'},{g:'fp',x:412,w:156,rs:'floating point',name:'Floating point',short:'FP'},{g:'mem',x:586,w:154,rs:'load / store',name:'Load / store',short:'Ld / st'}];
+const Gs=()=>P&&P.fp?G4:G3;
 
 /* branch target buffer: which addresses hold a branch or jump, and where it goes */
 function btbBox(x,y,w){
@@ -177,16 +181,16 @@ function dropRows(x,y,w,rh){
 }
 /* ---------- wide layout, modelled on the textbook figure ---------- */
 function diagramH(){
-  const c=S.cycle,cf=S.cfg,A=S.act,any=p=>[...A].some(a=>a.startsWith(p));
+  const c=S.cycle,cf=S.cfg,A=S.act,any=p=>[...A].some(a=>a.startsWith(p)),G=Gs(),fp=P.fp;
   const rh=17,top=62,fh=Math.max(2,cf.w)*22;
   const cols=cf.rob<=8?1:cf.rob<=16?2:4,per=Math.ceil(cf.rob/cols),rrh=Math.min(18,148/per),rw=240/cols,robB=top+per*rrh;
-  const comY=Math.max(robB,top+fh)+34,regY=Math.max(comY+CMH+34,top+fh+48+Math.max(2,cf.w)*22+44),prfY=regY+64+34,prfB=prfY+Math.ceil(cf.prf/8)*17;
+  const comY=Math.max(robB,top+fh)+34,regY=Math.max(comY+CMH+34,top+fh+48+Math.max(2,cf.w)*22+44),prfY=regY+64+34,prfI=prfY+prfH(),fmY=prfI+46,fpY=fmY+mapH(1,4)+34,prfB=fp?fpY+prfH(1):prfI;
   const bb=btbBox(64,top+184,166),rsY=top+184+bb.h+32,rb=rasBox(64,rsY,166);
   const opY=Math.max(prfB+40,rsY+rb.h+36),opnY=opY+16,cfY=opY+32,rsTop=opY+54,rsH=cf.iq*rh,uTop=rsTop+rsH+38,uH=52,cdbY=uTop+uH+30;
   const cdb=A.has('cdb'),mis=A.has('mis')&&!S.redir?.early,exc=A.has('exc');
   let o=DEFS;
   // 7 write back: the common data bus runs along the bottom into the physical registers, up the left into the reorder buffer, and across into every station
-  o+=W(`26,${cdbY} 760,${cdbY} 760,${prfB+2}`,cdb)+W(`26,${cdbY} 26,18 960,18 960,${top-2}`,cdb)+W(`26,${cfY} 700,${cfY}`,cdb,false);
+  o+=W(`26,${cdbY} 760,${cdbY} 760,${prfB+2}`,cdb)+W(`26,${cdbY} 26,18 960,18 960,${top-2}`,cdb)+W(`26,${cfY} 712,${cfY}`,cdb,false);
   // branch result back to the predictor; exception flush back to fetch
   o+=W(`${G[0].x},${uTop+30} 52,${uTop+30} 52,${top+144} 110,${top+144} 110,${top+124}`,A.has('br'),true,mis?'mis':'');
   if(exc)o+=W(`740,${comY+15} 706,${comY+15} 706,${top+fh+16} 335,${top+fh+16} 335,${top+fh+2}`,true,true,'mis');
@@ -195,19 +199,20 @@ function diagramH(){
   o+=W(`200,${top+40} 238,${top+40}`,A.has('fetch'))+W(`430,${top+fh/2} 468,${top+fh/2}`,S.dl.some(d=>d.ev[c]==='D'));
   // 3 rename & dispatch: a box under decode, with wires out to the reorder buffer, the register map and the operation bus
   const py=top+fh+48,rnL=S.all.filter(d=>d.ev[c]==='R'),rnN=Math.max(2,cf.w),rnB=py+rnN*22,yR=Math.min(py+12,robB-10),yM=rnB-10;
-  o+=W(`640,${top+fh} 640,${py-2}`,rnL.length)+W(`520,${rnB} 520,${opY}`,any('op:'),false)+W(`120,${opY} 600,${opY}`,any('op:'),false);
+  o+=W(`640,${top+fh} 640,${py-2}`,rnL.length)+W(`520,${rnB} 520,${opY}`,any('op:'),false)+W(`120,${opY} ${G.at(-1).x+Math.round(G.at(-1).w*.2)},${opY}`,any('op:'),false);
   o+=W(`690,${yR===py+12?yR:py+12} 712,${yR===py+12?yR:py+12} 712,${yR} 738,${yR}`,rnL.length)+W(`690,${yM} 726,${yM} 726,${yM<regY?regY-2:regY+62}`,rnL.some(d=>d.pd!=null));
   o+=W(`840,${prfB} 840,${opnY}`,any('opnd:'),false)+W(`170,${opnY} 840,${opnY}`,any('opnd:'),false);
   o+=W(`860,${robB} 860,${comY-2}`,A.has('commit')||A.has('store')||exc)+W(`860,${comY+CMH} 860,${regY-2}`,A.has('commit'))+W(`860,${regY+64} 860,${prfY-2}`,any('op:'));
   o+=W(`980,${comY+15} 992,${comY+15} 992,${rsTop+16} 982,${rsTop+16}`,A.has('store'));
   for(const g of G){const m=g.x+g.w-20;
-    o+=W(`${g.x+40},${opY} ${g.x+40},${rsTop-2}`,A.has('op:'+g.g))+W(`${g.x+90},${opnY} ${g.x+90},${rsTop-2}`,A.has('opnd:'+g.g))+W(`${g.x+150},${cfY} ${g.x+150},${rsTop-2}`,cdb);
+    const q=f=>g.x+Math.round(g.w*f);
+    o+=W(`${q(.2)},${opY} ${q(.2)},${rsTop-2}`,A.has('op:'+g.g))+W(`${q(.45)},${opnY} ${q(.45)},${rsTop-2}`,A.has('opnd:'+g.g))+W(`${q(.72)},${cfY} ${q(.72)},${rsTop-2}`,cdb);
     o+=W(`${m},${rsTop+rsH} ${m},${uTop-2}`,A.has('iss:'+g.g))+W(`${m},${uTop+uH} ${m},${cdbY}`,A.has('cdb:'+g.g),false)}
   o+=W(`740,${uTop+26} 778,${rsTop+60}`,A.has('mem')||A.has('store'));
   // labels on the wires
   o+=T(116,top+140,S.redir?.replay?'load replay: fetch it again':mis?'wrong guess: redirect fetch':'branch result','sm'+(mis?' hot':''));
   if(exc)o+=T(420,top+fh+31,'exception: flush and redirect fetch','sm hot');
-  o+=ST(486,py-10,3,'Rename & dispatch')+stack(486,py,204,rnN,22,rnL,d=>[`#${d.id} ${d.ins.op}`,d.pd!=null?`x${d.ins.rd} → p${d.pd}`:'no result',false]);
+  o+=ST(486,py-10,3,'Rename & dispatch')+stack(486,py,204,rnN,22,rnL,d=>[`#${d.id} ${d.ins.op}`,d.pd!=null?`${RN(d.ins.rd)} → ${PN(d.pd)}`:'no result',false]);
   if(S.renStall)o+=T(492,py+rnN*22+14,'stalled: '+S.renStall,'sm hot');
   o+=T(530,opY-6,'to stations','sm')+T(124,opY-6,'operation bus','sm')+T(848,opnY+4,'operand buses','sm');
   o+=`<text x="30" y="${cdbY+24}" class="lb"><tspan class="num">7</tspan> Write back · common data bus</text>`+T(766,prfB+22,'results','sm');
@@ -229,6 +234,8 @@ function diagramH(){
   o+=ST(740,comY-8,8,'Commit')+commitBox(740,comY,240);
   o+=`<text x="692" y="${regY+18}" class="lb" text-anchor="end">Register map</text>`+T(692,regY+34,'x → physical','sm','end')+regMap(700,regY,280,5);
   o+=`<text x="692" y="${prfY+14}" class="lb" text-anchor="end">Physical registers</text>`+T(692,prfY+30,`${S.free.length} of ${cf.prf} free`,'sm','end')+prfBox(700,prfY,280);
+  if(fp){o+=`<text x="692" y="${fmY+18}" class="lb" text-anchor="end">FP register map</text>`+T(692,fmY+34,'f → FP physical','sm','end')+regMap(700,fmY,280,4,1);
+    o+=W(`860,${fmY+mapH(1,4)} 860,${fpY-2}`,any('op:fp'))+`<text x="692" y="${fpY+14}" class="lb" text-anchor="end">FP physical registers</text>`+T(692,fpY+30,`${S.ffree.length} of ${FN()} free`,'sm','end')+prfBox(700,fpY,280,1)}
   // 4 issue, 5 execute
   for(const g of G){
     o+=stack(g.x,rsTop,g.w,cf.iq,rh,S.iq.filter(d=>grp(d.ins)===g.g),d=>[`#${d.id} ${d.ins.text}`,isWait(d,c)?'wait':'ready',isWait(d,c)]);
@@ -250,7 +257,7 @@ function diagramH(){
 
 /* ---------- narrow layout for phones: the same parts, top to bottom ---------- */
 function diagramV(){
-  const c=S.cycle,cf=S.cfg,A=S.act,any=p=>[...A].some(a=>a.startsWith(p)),X=10,Wd=340;let y=22,o=DEFS;
+  const c=S.cycle,cf=S.cfg,A=S.act,any=p=>[...A].some(a=>a.startsWith(p)),X=10,Wd=340,G=Gs(),nG=G.length,mi=nG-1;let y=22,o=DEFS;
   const head=(n,name,sub)=>{o+=ST(X,y,n,name)+(sub?T(X+Wd,y,sub,'sm','end'):'');y+=8};
   const down=(on,x=180,len=20)=>{o+=W(`${x},${y+2} ${x},${y+len}`,on);y+=len+14};
   head(0,'Program',S.done?'done':`PC ${hex(S.pc*4)}`);o+=codeBox(X,y,Wd,6*18+6);y+=6*18+6+(P.prog.length>6?24:10);
@@ -261,26 +268,28 @@ function diagramV(){
   head(2,'Decode');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);y+=Math.max(2,cf.w)*22;
   const rnL=S.all.filter(d=>d.ev[c]==='R'),rnN=Math.max(2,cf.w);down(rnL.length,180,14);
   head(3,'Rename & dispatch',`${S.free.length} free physical registers`);
-  o+=stack(X,y,Wd,rnN,22,rnL,d=>[`#${d.id} ${d.ins.text}`,d.pd!=null?`x${d.ins.rd} → p${d.pd}`:'no result',false]);y+=rnN*22;
+  o+=stack(X,y,Wd,rnN,22,rnL,d=>[`#${d.id} ${d.ins.text}`,d.pd!=null?`${RN(d.ins.rd)} → ${PN(d.pd)}`:'no result',false]);y+=rnN*22;
   o+=T(X+4,y+14,S.renStall?'stalled: '+S.renStall:rnL.length?'each gets a reorder buffer slot and a station':'',S.renStall?'sm hot':'sm');y+=20;down(any('op:'),180,14);
-  const cw=(Wd-16)/3,cx=i=>X+i*(cw+8);
-  o+=W(`${cx(0)+cw/2},${y+4} ${cx(2)+cw/2},${y+4}`,any('op:'),false);G.forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y+4} ${cx(i)+cw/2},${y+22}`,A.has('op:'+g.g)));y+=38;
+  const cw=(Wd-8*(nG-1))/nG,cx=i=>X+i*(cw+8);
+  o+=W(`${cx(0)+cw/2},${y+4} ${cx(mi)+cw/2},${y+4}`,any('op:'),false);G.forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y+4} ${cx(i)+cw/2},${y+22}`,A.has('op:'+g.g)));y+=38;
   head(4,'Issue · reservation stations');
   G.forEach((g,i)=>{o+=T(cx(i),y+6,g.short,'sm');o+=stack(cx(i),y+12,cw,cf.iq,18,S.iq.filter(d=>grp(d.ins)===g.g),d=>[`#${d.id} ${d.ins.op}`,'',isWait(d,c)])});
   y+=12+cf.iq*18;G.forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y+2} ${cx(i)+cw/2},${y+22}`,A.has('iss:'+g.g)));y+=26;
   G.forEach((g,i)=>o+=unitBox(g,cx(i),y,cw,50,c,true));y+=50;
   // 6 memory hangs off the load / store unit
-  o+=W(`${cx(2)+cw/2},${y} ${cx(2)+cw/2},${y+18}`,A.has('mem')||A.has('store'));
-  const my=y+20,cl=cacheLines(),mh=130;o+=`<rect class="bx" x="${cx(1)}" y="${my}" width="${cw*2+8}" height="${mh}"/>`+ST(cx(1)+8,my+17,6,'L1 cache','ut')+T(cx(1)+cw*2,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(cx(1)+8,my+36,cw*2-8);
-  o+=`<line class="sep" x1="${cx(1)}" y1="${my+96}" x2="${cx(1)+cw*2+8}" y2="${my+96}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(cx(1)+6,my+111+i*14,tr(t,Math.floor((cw*2-4)/6.9)),'cev hot')).join(''):T(cx(1)+6,my+111,'no access','cev dim'));
-  G.slice(0,1).forEach((g,i)=>o+=W(`${cx(0)+cw/2},${y} ${cx(0)+cw/2},${my+mh+16}`,A.has('cdb:'+g.g),false));
-  y=my+mh+16;o+=W(`${X},${y} ${X+Wd},${y}`,A.has('cdb'),false)+W(`${cx(1)+cw/2},${my+mh} ${cx(1)+cw/2},${y}`,A.has('cdb:mul')||A.has('cdb:mem'),false);
+  o+=W(`${cx(mi)+cw/2},${y} ${cx(mi)+cw/2},${y+18}`,A.has('mem')||A.has('store'));
+  const my=y+20,cl=cacheLines(),mh=130,k0=1,mx0=cx(k0),mw=X+Wd-mx0;o+=`<rect class="bx" x="${mx0}" y="${my}" width="${mw}" height="${mh}"/>`+ST(mx0+8,my+17,6,'L1 cache','ut')+T(mx0+mw-8,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(mx0+8,my+36,mw-16);
+  o+=`<line class="sep" x1="${mx0}" y1="${my+96}" x2="${mx0+mw}" y2="${my+96}"/>`+(cl.length?cl.slice(0,2).map((t,i)=>T(mx0+6,my+111+i*14,tr(t,Math.floor((mw-12)/6.9)),'cev hot')).join(''):T(mx0+6,my+111,'no access','cev dim'));
+  G.slice(0,k0).forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y} ${cx(i)+cw/2},${my+mh+16}`,A.has('cdb:'+g.g),false));
+  y=my+mh+16;o+=W(`${X},${y} ${X+Wd},${y}`,A.has('cdb'),false)+W(`${mx0+mw/2},${my+mh} ${mx0+mw/2},${y}`,G.slice(k0).some(g=>A.has('cdb:'+g.g)),false);
   y+=20;o+=ST(X,y,7,'Write back · common data bus');y+=4;down(A.has('cdb'),180,16);
   const cols=cf.rob<=8?1:cf.rob<=16?2:4,per=Math.ceil(cf.rob/cols),rw=Wd/cols;
   head(0,'Reorder buffer',`oldest first · ${S.rob.length} of ${cf.rob}`);for(let k=0;k<cols;k++)o+=stack(X+k*rw,y,rw,per,18,S.rob.slice(k*per,(k+1)*per),robFmt(cols,c),'rob');y+=per*18;down(A.has('commit')||A.has('exc'));
   head(8,'Commit');o+=commitBox(X,y,Wd);y+=CMH;down(A.has('commit'));
   head(0,'Register map','x → physical');o+=regMap(X,y,Wd,5);y+=64+26;
-  head(0,'Physical registers',`${S.free.length} of ${cf.prf} free`);o+=prfBox(X,y,Wd);y+=Math.ceil(cf.prf/8)*17+12;
+  head(0,'Physical registers',`${S.free.length} of ${cf.prf} free`);o+=prfBox(X,y,Wd);y+=prfH()+12;
+  if(P.fp){y+=14;head(0,'FP register map','f → FP physical');o+=regMap(X,y,Wd,4,1);y+=mapH(1,4)+26;
+    head(0,'FP physical registers',`${S.ffree.length} of ${FN()} free`);o+=prfBox(X,y,Wd,1);y+=prfH(1)+12}
   return {o,w:360,h:y};
 }
 
@@ -324,7 +333,7 @@ function trace(){
   const nm=(x,k)=>`<span class="sx ${k}" style="--h:${hue(x.id)}">#${x.id} ${esc(x.ins.text)}</span>`;
   const srcs=[];for(const s of d.src||[])if(s.r&&!srcs.some(t=>t.r===s.r))srcs.push({...s,n:(d.src||[]).filter(t=>t.r===s.r).length});
   const rd=srcs.map(s=>{const p=s.from&&S.all[s.from-1];const two=s.n>1?' (both inputs)':'';
-    return p?`x${s.r}${two} from ${nm(p,'sp')}${p.st==='IQ'||p.st==='EX'?' <span class="dim">not ready yet</span>':''}`:`x${s.r}${two}, already committed`});
+    return p?`${RN(s.r)}${two} from ${nm(p,'sp')}${p.st==='IQ'||p.st==='EX'?' <span class="dim">not ready yet</span>':''}`:`${RN(s.r)}${two}, already committed`});
   const head=`<b>#${d.id} ${esc(d.ins.text)}</b>`;
   const a=!d.src?'not renamed yet, so its inputs aren’t known':srcs.length?`gets ${rd.join(' and ')}`:'reads no registers';
   const b=cons.length?`its result is used by ${cons.map(i=>nm(S.all[i-1],'sc')).join(' ')}`:hasDest(d.ins)?'nothing uses its result yet':'';
@@ -355,16 +364,16 @@ function stages(){
 
 function prfView(){
   const c=S.cycle,free=new Set(S.free),rows=[];
-  for(let p=0;p<S.cfg.prf;p++){const d=S.pw[p];if(d&&!free.has(p))rows.push([p,d,0])}
+  const fr2=new Set(S.ffree);for(let p=0;p<S.pw.length;p++){const d=S.pw[p];if(d&&!free.has(p)&&!fr2.has(p))rows.push([p,d,0])}
   for(const d of S.cm)if(d.old!=null&&S.pw[d.old])rows.push([d.old,S.pw[d.old],d]);
   rows.sort((a,b)=>a[0]-b[0]);
   if(!rows.length){$('prfv').innerHTML='<p class="empty">No instruction has a physical register yet. Press Step.</p>';return}
-  $('prfv').innerHTML=`<p class="mvh">Each instruction that makes a result gets its own physical register at rename. It holds that value until a later write to the same x register commits.</p><table class="mv pr"><thead><tr><th>Register</th><th>Written by</th><th>Value</th><th>Status</th></tr></thead><tbody>`+rows.map(([p,d,fr])=>{
-    const x='x'+d.ins.rd,rp=S.rob.find(e=>e.old===p&&e.pd!=null);
-    const val=fr||d.st==='WB'||d.st==='C'?`<b>${S.prf[p]}</b> <span class="dim">since cycle ${d.wbAt}</span>`:d.st==='EX'?`<span class="hot">on its way: arrives in cycle ${d.doneAt}</span>`:`<span class="dim">not yet: #${d.id} hasn’t run</span>`;
+  $('prfv').innerHTML=`<p class="mvh">Each instruction that makes a result gets its own physical register at rename. It holds that value until a later write to the same register commits.${P.fp?' x registers use p0, p1, …; f registers use their own file, fp0, fp1, ….':''}</p><table class="mv pr"><thead><tr><th>Register</th><th>Written by</th><th>Value</th><th>Status</th></tr></thead><tbody>`+rows.map(([p,d,fr])=>{
+    const x=RN(d.ins.rd),rp=S.rob.find(e=>e.old===p&&e.pd!=null);
+    const val=fr||d.st==='WB'||d.st==='C'?`<b>${fv(S.prf[p],isF(d.ins.rd))}</b> <span class="dim">since cycle ${d.wbAt}</span>`:d.st==='EX'?`<span class="hot">on its way: arrives in cycle ${d.doneAt}</span>`:`<span class="dim">not yet: #${d.id} hasn’t run</span>`;
     const role=fr?`<span class="dim">freed: #${fr.id} committed a newer ${x}</span>`:S.map[d.ins.rd]===p?`newest ${x}${S.cmap[d.ins.rd]===p?', committed':''}`:rp?`older ${x}: freed when #${rp.id} commits`:`older ${x}`;
     const now=d.ev[c]==='W'?'mw':fr?'mf':d.ev[c]==='R'?'mr':'';
-    return `<tr class="${now}"><td>p${p}</td><td><span class="who" style="--h:${hue(d.id)}">#${d.id}</span> ${esc(d.ins.text)}</td><td>${val}</td><td>${role}</td></tr>`}).join('')+'</tbody></table>';
+    return `<tr class="${now}"><td>${PN(p)}</td><td><span class="who" style="--h:${hue(d.id)}">#${d.id}</span> ${esc(d.ins.text)}</td><td>${val}</td><td>${role}</td></tr>`}).join('')+'</tbody></table>';
 }
 
 function memView(){
@@ -374,9 +383,9 @@ function memView(){
   const L=[...ad].sort((a,b)=>a-b);
   if(!L.length){$('memv').innerHTML='<p class="empty">This program doesn’t use memory. Try one of the Memory examples.</p>';return}
   $('memv').innerHTML=`<p class="mvh">Every word this program uses. A store only changes memory when it commits; until then its value waits in the reorder buffer.</p><table class="mv"><thead><tr><th>Address</th><th>Value</th><th>Last change</th></tr></thead><tbody>`+L.map(a=>{
-    const t=S.touch[a],p=pend[a],now=t&&t.c===c,start=S.P.mem[a]|0;
-    const what=p?`<span class="hot">#${p.id} sw will write ${p.sval} when it commits</span>`:t?.k==='w'?`#${t.id} sw wrote ${t.val} in cycle ${t.c}`:t?`#${t.id} lw read it in cycle ${t.c}`:a in S.P.mem?`set by .data`:'never written';
-    return `<tr class="${now?(t.k==='w'?'mw':'mr'):''}"><td>${hex(a)}</td><td><b>${S.mem[a]|0}</b>${(S.mem[a]|0)!==start?` <s>${start}</s>`:''}</td><td>${what}</td></tr>`}).join('')+'</tbody></table>';
+    const t=S.touch[a],p=pend[a],now=t&&t.c===c,start=+S.P.mem[a]||0;
+    const op=t&&S.all[t.id-1]?.ins.op,what=p?`<span class="hot">#${p.id} ${p.ins.op} will write ${fv(p.sval)} when it commits</span>`:t?.k==='w'?`#${t.id} ${op} wrote ${fv(t.val)} in cycle ${t.c}`:t?`#${t.id} ${op} read it in cycle ${t.c}`:a in S.P.mem?`set by .data`:'never written';
+    return `<tr class="${now?(t.k==='w'?'mw':'mr'):''}"><td>${hex(a)}</td><td><b>${fv(S.mem[a])}</b>${(+S.mem[a]||0)!==start?` <s>${fv(start)}</s>`:''}</td><td>${what}</td></tr>`}).join('')+'</tbody></table>';
 }
 
 function render(){
@@ -395,8 +404,8 @@ function render(){
     const I=sd.ins,head=S.rob[0],by=sd.by?(sd.by.why==='exception'?`when #${sd.by.id} raised an exception`:sd.by.why==='memory order'?`when store #${sd.by.id} found that a younger load had read its address too early (a load replay)`:sd.by.why==='jump'?`when decode found that #${sd.by.id} is a jump that fetch did not know about (it was not in the branch target buffer)`:`after branch #${sd.by.id} was mispredicted`):'';
     const msg={F:sd.wait||'Just fetched. It moves to decode next cycle.',D:sd.wait||'Decoded. Next it is renamed and gets a reorder buffer slot.',IQ:sd.wait||'Every input is ready. It issues as soon as a unit is free.',EX:`Running in ${sd.fu}${sd.note?`: ${sd.note}`:''}. The result is ready in cycle ${sd.doneAt}.`,WB:sd.exc?`Finished with a problem (${sd.exc}). The exception is taken only when it reaches the head of the reorder buffer, in case an older branch turns out to be mispredicted.`:head===sd?'Finished, and the oldest instruction in flight. It commits next cycle.':`Finished (${vtxt(sd)}), but it can't commit until older #${head?.id} does. Results become permanent in program order.`,C:`Committed in cycle ${sd.cAt}${vtxt(sd)?`: ${vtxt(sd)}`:''}.`,X:`Thrown away ${by}.`,EXC:`Raised an exception in cycle ${sd.cAt} (${sd.exc}). It and everything after it were thrown away.`}[sd.st];
     const rows=[['Address',hex(I.pc*4)]];
-    if(sd.src)sd.src.forEach(s=>rows.push([`Input x${s.r}`,s.r?`p${s.p}${s.tag&&sd.st==='IQ'?`, from #${s.tag.id}${s.tag.readyAt!=null?`, ready in cycle ${s.tag.readyAt}`:''}`:` = ${val(s)}`}`:'0']));
-    if(sd.pd!=null)rows.push(['Result',`x${I.rd} into p${sd.pd}; frees p${sd.old} when it commits`]);
+    if(sd.src)sd.src.forEach(s=>rows.push([`Input ${RN(s.r)}`,s.r?`${PN(s.p)}${s.tag&&sd.st==='IQ'?`, from #${s.tag.id}${s.tag.readyAt!=null?`, ready in cycle ${s.tag.readyAt}`:''}`:` = ${fv(val(s),isF(s.r))}`}`:'0']));
+    if(sd.pd!=null)rows.push(['Result',`${RN(I.rd)} into ${PN(sd.pd)}; frees ${PN(sd.old)} when it commits`]);
     if(I.t==='B')rows.push(['Prediction',`${sd.predT?'taken':'not taken'}${sd.taken!=null?`, actually ${sd.taken?'taken':'not taken'}`:''}`]);
     if(I.t==='C')rows.push(['Return address',`${hex((I.pc+1)*4)}, written to x1${S.cfg.ras?' and pushed onto the return address stack':''}`]);
     if(I.t==='RT')rows.push(['Guessed target',sd.rasSrc==='ras'?`${hex(sd.predNext*4)}, from the return address stack`:sd.rasSrc==='btb'?`${hex(sd.predNext*4)}, where it went last time`:'none']),sd.next!=null&&rows.push(['Actual target',hex(sd.next*4)]);

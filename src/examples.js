@@ -469,4 +469,52 @@ b:  addi x14, x14, -4
 c:  addi x11, x0, 7   # x11 = 7
     ret               # back to b
 done:
+`},
+{g:'Floating point',name:'Add two decimals',cyc:2,tip:'fli puts a decimal into an f register. The fadd goes to the floating-point unit, takes 3 cycles, and its f3 gets a register from the FP physical registers, not the integer ones.',src:`    fli  f1, 1.5        # f1 = 1.5
+    fli  f2, 2.25       # f2 = 2.25
+    fadd f3, f1, f2     # f3 = 3.75, 3 cycles in the FP adder
+`},
+{g:'Floating point',name:'Integer and FP side by side',cyc:6,tip:'mul and fmul issue in the same cycle, to different units: the multiply / divide unit and the floating-point unit. Each kind of register is renamed in its own map.',src:`    fli  f1, 1.5
+    fli  f2, 4
+    li   x1, 6
+    li   x2, 7
+    mul  x3, x1, x2     # integer multiply: 3 cycles
+    fmul f3, f1, f2     # FP multiply, at the same time: 4 cycles
+    add  x4, x3, x1     # x4 = 48
+    fadd f4, f3, f1     # f4 = 7.5
+`},
+{g:'Floating point',name:'Out of order: skip a slow fdiv',cyc:6,tip:'fdiv takes 12 cycles and blocks its unit. The integer instructions after it don\u2019t need its result, so they run and finish while it works. They still commit after it, in program order.',src:`# fdiv takes 12 cycles. Work that doesn't need its
+# result goes ahead on the other units.
+    fli  f1, 10
+    fli  f2, 4
+    fdiv f3, f1, f2     # f3 = 2.5, 12 cycles
+    fadd f4, f3, f3     # needs f3: has to wait
+    li   x1, 1
+    li   x2, 2
+    add  x3, x1, x2     # independent: runs early
+    mul  x4, x3, x3
+    addi x5, x4, 1      # x5 = 10
+`},
+{g:'Floating point',name:'Whole numbers and decimals (fcvt)',cyc:3,tip:'fcvt copies a value between an x register and an f register. Going back to a whole number cuts off the fraction: 3.5 becomes 3.',src:`    li   x1, 7
+    fcvt f1, x1         # f1 = 7.0
+    fli  f2, 0.5
+    fmul f3, f1, f2     # f3 = 3.5
+    fcvt x2, f3         # x2 = 3: the .5 is cut off
+`},
+{g:'Floating point',name:'Dot product from memory',cyc:8,tip:'Each pass loads two decimals with flw, multiplies them and adds to a running total in f0. The fadd of one pass waits for the one before, while the loads and multiplies of the next pass already run.',src:`# 1.5*2 + 2*3 + 0.5*4 + 4*0.25 = 12
+.data 0x100 1.5 2 0.5 4
+.data 0x110 2 3 4 0.25
+    li   x1, 0x100      # where the first list starts
+    li   x2, 4          # 4 pairs
+    fli  f0, 0          # running total
+loop:
+    flw  f1, 0(x1)      # a number from the first list
+    flw  f2, 16(x1)     # and its partner from the second
+    fmul f3, f1, f2
+    fadd f0, f0, f3     # add to the total
+    addi x1, x1, 4
+    addi x2, x2, -1
+    bne  x2, x0, loop
+    fsw  f0, 0x20(x1)   # store the answer at 0x130
+    fcvt x3, f0         # x3 = 12
 `}];
