@@ -96,6 +96,18 @@ same:
     mul  x4, x3, x3     # uses the newer x3: x4 = 4
     mul  x5, x4, x3     # x5 = 8
 `},
+{g:'Hazards',name:'Why a register map and physical registers',cyc:5,tip:'Three x1 values are alive at once, in three physical registers. The map just points x1 at the newest; older instructions keep reading their own copy.',src:`# x1 is written three times. All three values are
+# needed at once, so each lives in its own physical
+# register. The register map only says which one is
+# the newest x1.
+    li   x1, 100        # first x1
+    li   x2, 4
+    div  x3, x1, x2     # slow: still needs the first x1 (100)
+    li   x1, 7          # second x1
+    add  x4, x1, x1     # needs the second x1: x4 = 14
+    li   x1, 3          # third x1
+    add  x5, x1, x1     # needs the third x1: x5 = 6
+`},
 {g:'Hazards',name:'Reuse one register many times',cyc:4,tip:'Every write to x5 gets a fresh physical register, so the multiplies don’t wait for each other.',src:`# x5 is reused for each multiply, but every
 # copy gets its own physical register.
     li   x1, 2
@@ -270,6 +282,35 @@ loop:
     bne  x2, x0, loop
     addi x4, x4, -1
     bne  x4, x0, pass   # x3 = 20 at the end
+`},
+{g:'Memory',name:'Load goes ahead of an unknown store',cyc:6,cfg:{spec:1},tip:'Loads past unknown stores is set to Go ahead. The load doesn’t wait for the store’s address: 22 cycles instead of 30.',src:`# The store's address comes from a slow divide.
+# The load reads a different address, so it can
+# safely go ahead without waiting for the store.
+.data 0x200 9
+    li   x1, 0x400
+    li   x2, 4
+    li   x7, 1
+    div  x3, x1, x2     # slow: x3 = 0x100
+    sw   x7, 0(x3)      # address unknown until the divide is done
+    lw   x5, 0x200(x0)  # reads 0x200: not the store's address
+    add  x6, x5, x5     # x6 = 18
+`},
+{g:'Memory',name:'Load guessed wrong: replay',cyc:16,cfg:{spec:1},tip:'The load went ahead but read the same address the store writes, so it is thrown away and fetched again. Next pass it waits.',src:`# Same idea, but this time the load reads the very
+# address the store writes. Going ahead gives it the
+# old value, so it has to be replayed.
+.data 0x100 5
+    li   x1, 0x400
+    li   x2, 4
+    li   x7, 1
+    li   x9, 2          # two passes
+loop:
+    div  x3, x1, x2     # slow: x3 = 0x100
+    sw   x7, 0(x3)      # writes 0x100, address known late
+    lw   x5, 0x100(x0)  # reads 0x100 too: must get the stored value
+    add  x6, x5, x7     # x6 = x5 + 1
+    addi x7, x7, 1
+    addi x9, x9, -1
+    bne  x9, x0, loop   # pass 2: the load now waits, no replay
 `},
 {g:'Memory',name:'Store, then load (forwarding)',cyc:7,tip:'The load from 0x400 takes its value straight from the store ahead of it, before the store reaches memory.',src:`# A load right after a store to the same address gets
 # its value straight from the store.

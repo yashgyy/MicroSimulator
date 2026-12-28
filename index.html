@@ -168,6 +168,15 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .pbh.gdx b{color:var(--acc)}
 @media(max-width:600px){.pbh.gdx{display:block;font-size:14px}}
 @media(prefers-reduced-motion:reduce){#dia text.gd .num{animation:none}}
+.mvh{font-size:14px;color:var(--mut);margin:0 0 8px}
+.mv{border-collapse:collapse;width:100%;font-size:14.5px}
+.mv th{text-align:left;font-size:13px;color:var(--mut);font-weight:600;padding:4px 10px;border-bottom:1px solid var(--ln)}
+.mv td{padding:5px 10px;border-bottom:1px solid var(--ln)}
+.mv td:first-child{font-family:"JetBrains Mono",monospace;font-size:13.5px}
+.mv s{color:var(--mut);font-size:13px}
+.mv .hot{color:var(--acc)}
+.mv tr.mw td{background:color-mix(in srgb,var(--acc) 14%,transparent);font-weight:600}
+.mv tr.mr td{background:var(--soft)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
 .legend i{display:inline-block;vertical-align:middle;margin-right:6px}
 .under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
@@ -258,6 +267,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
       <label>Check beq / bne in<select id="eb"><option value="0" selected>Execute</option><option value="1">Decode, when ready</option></select></label>
       <label>Branch target buffer<select id="btb"><option value="4">4 entries</option><option value="8" selected>8 entries</option><option value="16">16 entries</option><option value="0">Perfect (knows every branch)</option></select></label>
       <label>Return address stack<select id="ras"><option value="2">2 entries</option><option value="8" selected>8 entries</option><option value="0">Off</option></select></label>
+      <label>Loads past unknown stores<select id="spec"><option value="0" selected>Wait for the address</option><option value="1">Go ahead, replay if wrong</option></select></label>
       <label>Branch predictor<select id="bp"><option value="2bit" selected>2-bit counters</option><option value="nt">Always not taken</option><option value="t">Always taken</option></select></label>
       <label>L1 miss penalty (cycles)<select id="miss"><option>6</option><option selected>12</option><option>24</option><option>40</option></select></label>
     </div>
@@ -286,6 +296,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
   <div class="under">
     <div class="card"><h3>What each stage did this cycle</h3><ol class="stg" id="stages"></ol></div>
     <div class="card why" id="why"></div>
+    <div class="card"><h3>Memory</h3><div id="memv"></div></div>
   </div>
 </div></main>
 
@@ -343,7 +354,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <div><b><i>4</i> Reservation stations</b><p>Hold instructions until their inputs are ready, then issue them, in any order.</p></div>
     <div><b><i>5</i> Integer units</b><p>Two ALUs for add, logic, compare, branches, jumps and calls: 1 cycle each.</p></div>
     <div><b><i>5</i> Multiply / divide</b><p>Multiplies in 3 cycles (a new one can start every cycle) and divides in 8 (one at a time).</p></div>
-    <div><b><i>5</i> Load / store unit</b><p>Works out memory addresses, and takes a load’s value straight from an older store to the same address.</p></div>
+    <div><b><i>5</i> Load / store unit</b><p>Works out memory addresses, and takes a load’s value straight from an older store to the same address. It can also let a load go ahead of a store whose address isn’t known yet, and replay it if that guess was wrong.</p></div>
     <div><b><i>6</i> L1 data cache</b><p>A small, fast copy of recently used memory: 4 sets of 2 lines, 16 bytes each. A hit takes 2 cycles.</p></div>
     <div><b>Main memory<span class="use">used in 6</span></b><p>Holds all the data; reaching it on a cache miss takes many cycles.</p></div>
     <div><b><i>7</i> Common data bus</b><p>Carries each finished result to the registers and to every instruction waiting for it.</p></div>
@@ -464,6 +475,18 @@ same:
     li   x3, 2          # writes x3 again, and finishes first
     mul  x4, x3, x3     # uses the newer x3: x4 = 4
     mul  x5, x4, x3     # x5 = 8
+`},
+{g:'Hazards',name:'Why a register map and physical registers',cyc:5,tip:'Three x1 values are alive at once, in three physical registers. The map just points x1 at the newest; older instructions keep reading their own copy.',src:`# x1 is written three times. All three values are
+# needed at once, so each lives in its own physical
+# register. The register map only says which one is
+# the newest x1.
+    li   x1, 100        # first x1
+    li   x2, 4
+    div  x3, x1, x2     # slow: still needs the first x1 (100)
+    li   x1, 7          # second x1
+    add  x4, x1, x1     # needs the second x1: x4 = 14
+    li   x1, 3          # third x1
+    add  x5, x1, x1     # needs the third x1: x5 = 6
 `},
 {g:'Hazards',name:'Reuse one register many times',cyc:4,tip:'Every write to x5 gets a fresh physical register, so the multiplies don’t wait for each other.',src:`# x5 is reused for each multiply, but every
 # copy gets its own physical register.
@@ -639,6 +662,35 @@ loop:
     bne  x2, x0, loop
     addi x4, x4, -1
     bne  x4, x0, pass   # x3 = 20 at the end
+`},
+{g:'Memory',name:'Load goes ahead of an unknown store',cyc:6,cfg:{spec:1},tip:'Loads past unknown stores is set to Go ahead. The load doesn’t wait for the store’s address: 22 cycles instead of 30.',src:`# The store's address comes from a slow divide.
+# The load reads a different address, so it can
+# safely go ahead without waiting for the store.
+.data 0x200 9
+    li   x1, 0x400
+    li   x2, 4
+    li   x7, 1
+    div  x3, x1, x2     # slow: x3 = 0x100
+    sw   x7, 0(x3)      # address unknown until the divide is done
+    lw   x5, 0x200(x0)  # reads 0x200: not the store's address
+    add  x6, x5, x5     # x6 = 18
+`},
+{g:'Memory',name:'Load guessed wrong: replay',cyc:16,cfg:{spec:1},tip:'The load went ahead but read the same address the store writes, so it is thrown away and fetched again. Next pass it waits.',src:`# Same idea, but this time the load reads the very
+# address the store writes. Going ahead gives it the
+# old value, so it has to be replayed.
+.data 0x100 5
+    li   x1, 0x400
+    li   x2, 4
+    li   x7, 1
+    li   x9, 2          # two passes
+loop:
+    div  x3, x1, x2     # slow: x3 = 0x100
+    sw   x7, 0(x3)      # writes 0x100, address known late
+    lw   x5, 0x100(x0)  # reads 0x100 too: must get the stored value
+    add  x6, x5, x7     # x6 = x5 + 1
+    addi x7, x7, 1
+    addi x9, x9, -1
+    bne  x9, x0, loop   # pass 2: the load now waits, no replay
 `},
 {g:'Memory',name:'Store, then load (forwarding)',cyc:7,tip:'The load from 0x400 takes its value straight from the store ahead of it, before the store reaches memory.',src:`# A load right after a store to the same address gets
 # its value straight from the store.
@@ -849,7 +901,7 @@ function init(P,cfg){
     mem:{...P.mem},cache:[0,1,2,3].map(()=>[{v:0},{v:0}]),lru:0,pred:Array(16).fill(1),all:[],
     act:new Set(),cm:[],redir:null,sn:{},memEv:[],excNow:null,predPc:null,updPc:null,
     btb:Array(cfg.btb||0).fill(null),btbHot:[],btbNew:[],ras:[],rasC:[],rasEv:[],lastT:{},cacheEv:[],
-    st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,btbLook:0,btbHit:0,late:0,ret:0,retMis:0},done:!P.prog.length};
+    touch:{},ldWait:{},st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,replay:0,btbLook:0,btbHit:0,late:0,ret:0,retMis:0},done:!P.prog.length};
 }
 const mark=(d,c,L)=>{d.ev[c]=L};
 const ready=(s,c)=>!s.tag||(s.tag.readyAt!=null&&c>=s.tag.readyAt);
@@ -963,9 +1015,10 @@ function exec(S,d,u,c){
     case'S':d.addr=a+I.imm;d.sval=b;lat=1;if(badAddr(d.addr)){d.exc=`bad address ${hex(d.addr)}`;d.note=d.exc}else d.note=`address ${hex(d.addr)}`;break;
     case'L':{d.addr=a+I.imm;
       if(badAddr(d.addr)){d.exc=`bad address ${hex(d.addr)}`;d.val=0;lat=1;d.note=d.exc;break}
-      const st=[...S.rob].reverse().find(e=>e.id<d.id&&e.ins.t==='S'&&e.addr===d.addr&&!e.exc);
+      d.past=S.rob.filter(e=>e.id<d.id&&e.ins.t==='S'&&e.addr==null).map(e=>e.id);
+      const st=[...S.rob].reverse().find(e=>e.id<d.id&&e.ins.t==='S'&&e.addr===d.addr&&!e.exc);d.fromSt=st?st.id:0;
       if(st){d.val=st.sval;lat=2;S.st.fwd++;d.note=`value forwarded from store #${st.id}`;d.from=`store #${st.id}, forwarded (no cache access)`;S.cacheEv.push({k:'fwd',id:d.id,addr:d.addr,val:d.val,from:st.id});S.memEv.push(`#${d.id} lw ${hex(d.addr)}: took the value ${d.val} from store #${st.id}, no cache access needed`)}
-      else{const r=look(S,d.addr,c);d.val=S.mem[d.addr]|0;lat=1+r.lat;d.note=r.note;S.act.add('mem');
+      else{const r=look(S,d.addr,c);d.val=S.mem[d.addr]|0;lat=1+r.lat;d.note=r.note+(d.past.length?` · went ahead of store #${d.past.join(', #')}`:'');S.act.add('mem');S.touch[d.addr]={k:'r',id:d.id,c,val:d.val};
         d.from=r.kind==='hit'?`L1 cache, set ${r.set} way ${r.way} (hit)`:`main memory, via the L1 cache (miss; the line arrives in cycle ${r.arrive})`;
         S.cacheEv.push({k:r.kind,id:d.id,addr:d.addr,val:d.val,set:r.set,way:r.way,ln:r.ln,arrive:r.arrive});
         S.memEv.push(`#${d.id} lw ${hex(d.addr)}: `+(r.kind==='hit'?`${r.note}: read ${d.val} from the cache (${r.lat} cycles)`:`${r.note}; the value ${d.val} reaches the load in ${r.lat} cycles`))}}
@@ -981,7 +1034,7 @@ function issue(S,c){
     if(block){d.wait=`In-order issue: stuck behind #${block.id}, which isn't ready yet.`;d.wU=(d.wU||0)+1;continue}
     const I=d.ins,D=OPS[I.op];let w=null,u=null,inp=false;
     for(const s of d.src)if(!ready(s,c)){w=`Waiting for x${s.r} (p${s.p}) from #${s.tag.id} ${s.tag.ins.op}${s.tag.readyAt!=null?`, which delivers it in cycle ${s.tag.readyAt}`:", which hasn't started yet"}.`;inp=true;break}
-    if(!w&&I.t==='L'){const st=S.rob.find(e=>e.id<d.id&&e.ins.t==='S'&&e.addr==null);if(st)w=`Waiting for older store #${st.id} to work out its address. Until then the core can't tell whether this load reads the same memory.`}
+    if(!w&&I.t==='L'&&(!S.cfg.spec||S.ldWait[I.pc])){const st=S.rob.find(e=>e.id<d.id&&e.ins.t==='S'&&e.addr==null);if(st)w=S.cfg.spec?`Waiting for older store #${st.id} to work out its address. This load was replayed before, so the core now makes it wait.`:`Waiting for older store #${st.id} to work out its address. Until then the core can't tell whether this load reads the same memory.`}
     if(!w){const cls=grp(I);u=S.units.find(x=>x.cls===cls&&x.last!==c&&x.busy<=c);if(!u)w=cls==='alu'?'Both integer units are taken this cycle.':`The ${UNITS.find(x=>x[1]===cls)[0]} unit is busy.`}
     if(w){d.wait=w;if(inp)d.wI=(d.wI||0)+1;else d.wU=(d.wU||0)+1;if(!S.cfg.ooo)block=d;continue}
     exec(S,d,u,c);out.push(d);
@@ -1007,7 +1060,7 @@ function step(S){
     }
     S.rob.shift();n++;
     if(cfg.ras){if(I.t==='C'){if(S.rasC.length>=cfg.ras)S.rasC.shift();S.rasC.push(I.pc+1)}else if(I.t==='RT')S.rasC.pop()}
-    if(I.t==='S'){S.mem[d.addr]=d.sval;const r=storeLine(S,d.addr,c);S.cacheEv.push({k:'store',id:d.id,addr:d.addr,val:d.sval,set:r.set,way:r.way});S.memEv.push(`#${d.id} sw wrote ${d.sval} to ${hex(d.addr)} as it committed: into the L1 cache (set ${r.set}, way ${r.way}${r.hit?'':', line allocated'}) and main memory`)}
+    if(I.t==='S'){S.mem[d.addr]=d.sval;S.touch[d.addr]={k:'w',id:d.id,c,val:d.sval};const r=storeLine(S,d.addr,c);S.cacheEv.push({k:'store',id:d.id,addr:d.addr,val:d.sval,set:r.set,way:r.way});S.memEv.push(`#${d.id} sw wrote ${d.sval} to ${hex(d.addr)} as it committed: into the L1 cache (set ${r.set}, way ${r.way}${r.hit?'':', line allocated'}) and main memory`)}
     if(d.pd!=null){S.cmap[I.rd]=d.pd;if(d.old)S.free.push(d.old)}
     d.st='C';d.cAt=c;mark(d,c,'C');S.st.commit++;S.cm.push(d);S.act.add(I.t==='S'?'store':'commit');
   }
@@ -1023,6 +1076,12 @@ function step(S){
     d.st='WB';d.wbAt=c;mark(d,c,'W');S.act.add('cdb');S.act.add('cdb:'+grp(d.ins));
     const I=d.ins;
     if(d.pd!=null)S.prf[d.pd]=d.val;
+    if(I.t==='S'&&!d.exc&&S.cfg.spec){
+      const ld=S.rob.find(e=>e.id>d.id&&e.ins.t==='L'&&e.addr===d.addr&&e.issueAt!=null&&e.fromSt<d.id&&e.st!=='X');
+      if(ld){S.st.replay++;S.ldWait[ld.ins.pc]=1;S.act.add('mis');S.act.add('replay');
+        const k=squash(S,e=>e.id>=ld.id,c,{id:d.id,why:'memory order'});const keep=[...S.rob].reverse().find(e=>e.rasAfter);if(S.cfg.ras)S.ras=keep?[...keep.rasAfter]:[...S.rasC];
+        S.pc=ld.ins.pc;S.redir={by:d.id,to:ld.ins.pc,k,replay:ld.id};
+        wbT.push(`#${d.id} sw now knows its address, ${hex(d.addr)}, but the younger load #${ld.id} already read ${hex(d.addr)} before this store, so it got the old value. #${ld.id} and the ${k-1} instruction${k===2?'':'s'} after it are thrown away and fetched again (a replay). From now on this load waits for older stores`);continue}}
     if(d.exc){wbT.push(`#${d.id} ${I.op} hit a problem (${d.exc}). It is only marked for now; the exception is taken when it reaches commit`);continue}
     wbT.push(`#${d.id} `+(d.pd!=null?`x${I.rd} = ${d.val} into p${d.pd}`:I.t==='RT'?`ret back to ${hex(d.next*4)}, `+(d.next===d.predNext?`guessed right${d.rasSrc==='ras'?' by the return address stack':''}`:d.rasSrc==='btb'?`guessed wrong: fetch used where this ret went last time, ${hex(d.predNext*4)}, but this time it was called from somewhere else`:d.rasSrc==='ras'?`guessed wrong: the return address stack said ${hex(d.predNext*4)}`:`which fetch could not guess`):I.t==='B'?`${I.op} ${d.taken?'taken':'not taken'}${d.next!==d.predNext?(d.btbMiss?', guessed wrong: it was not in the branch target buffer, so fetch did not know it was a branch and carried straight on':', guessed wrong'):', guessed right'}${d.taken&&S.btbNew.length?'; it is added to the branch target buffer':''}`:`${I.op} done`));
     if(isCtl(I)){S.act.add('br');
@@ -1093,9 +1152,9 @@ function step(S){
 }
 function runAll(P,cfg){const S=init(P,cfg);while(!S.done&&S.cycle<MAXC)step(S);return S}
 /* ---------- page ---------- */
-let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12},S=null,total=0,sel=null,hov=null,timer=null,exIdx=0,capped=false,anim=false,vert=false;
-const CFG=['w','rob','iq','prf','ooo','eb','btb','ras','miss'];
-const DEF={w:'2',rob:'16',iq:'3',prf:'32',ooo:'1',eb:'0',btb:'8',ras:'8',bp:'2bit',miss:'12'};
+let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,btb:8,ras:8,bp:'2bit',miss:12,spec:0},S=null,total=0,sel=null,hov=null,timer=null,exIdx=0,capped=false,anim=false,vert=false;
+const CFG=['w','rob','iq','prf','ooo','eb','btb','ras','miss','spec'];
+const DEF={w:'2',rob:'16',iq:'3',prf:'32',ooo:'1',eb:'0',btb:'8',ras:'8',bp:'2bit',miss:'12',spec:'0'};
 
 function readCfg(){for(const k of CFG)cfg[k]=+$(k).value;cfg.bp=$('bp').value}
 function goto(k){S=init(P,cfg);while(S.cycle<k&&!S.done)step(S);render()}
@@ -1286,7 +1345,7 @@ function diagramH(){
     o+=W(`${m},${rsTop+rsH} ${m},${uTop-2}`,A.has('iss:'+g.g))+W(`${m},${uTop+uH} ${m},${cdbY}`,A.has('cdb:'+g.g),false)}
   o+=W(`740,${uTop+26} 778,${rsTop+60}`,A.has('mem')||A.has('store'));
   // labels on the wires
-  o+=T(116,top+140,mis?'wrong guess: redirect fetch':'branch result','sm'+(mis?' hot':''));
+  o+=T(116,top+140,S.redir?.replay?'load replay: fetch it again':mis?'wrong guess: redirect fetch':'branch result','sm'+(mis?' hot':''));
   if(exc)o+=T(420,top+fh+31,'exception: flush and redirect fetch','sm hot');
   o+=ST(486,py-10,3,'Rename & dispatch')+stack(486,py,204,rnN,22,rnL,d=>[`#${d.id} ${d.ins.op}`,d.pd!=null?`x${d.ins.rd} → p${d.pd}`:'no result',false]);
   if(S.renStall)o+=T(492,py+rnN*22+14,'stalled: '+S.renStall,'sm hot');
@@ -1323,7 +1382,7 @@ function diagramH(){
   o+=W(`880,${mT} 880,${rsTop+148}`,fly.length>0)+T(874,rsTop+170,S.cacheEv.some(e=>e.k==='fill')?'line arrives':fly.length?'line on its way':'','sm hot','end')+W(`940,${rsTop+148} 940,${mT}`,A.has('store'))+T(946,rsTop+170,A.has('store')?'store':'','sm hot');
   const mk=Object.keys(S.mem).map(Number).sort((a,b)=>a-b),mr=Math.max(2,Math.min(4,Math.ceil(mk.length/2)));
   o+=`<rect class="bx" x="780" y="${mT}" width="200" height="${mr*19+30}"/>`+T(790,mT+18,'Main memory','ut')+T(970,mT+18,mk.length>8?`${mk.length} words`:'','sm','end');
-  mk.slice(0,8).forEach((a,i)=>{const x=790+(i%2)*96,y=mT+38+Math.floor(i/2)*19;if(fly.includes(a>>4))o+=`<rect class="hl nwb" x="${x-5}" y="${y-13}" width="94" height="17"/>`;o+=T(x,y,hex(a),'rk')+T(x+86,y,String(S.mem[a]),'','end')});
+  mk.slice(0,8).forEach((a,i)=>{const x=790+(i%2)*96,y=mT+38+Math.floor(i/2)*19;const tc=S.touch[a];if(tc&&tc.c===c&&tc.k==='w')o+=`<rect class="hl" x="${x-5}" y="${y-13}" width="94" height="17"/>`;else if(fly.includes(a>>4))o+=`<rect class="hl nwb" x="${x-5}" y="${y-13}" width="94" height="17"/>`;o+=T(x,y,hex(a),'rk')+T(x+86,y,String(S.mem[a]),'','end')});
   if(!mk.length)o+=T(790,mT+38,'empty','dim');
   return {o,w:1010,h:Math.max(cdbY+40,mT+mr*19+44)};
 }
@@ -1419,20 +1478,32 @@ function stages(){
   $('stages').innerHTML=STAGES.map(([k,n],i)=>`<li class="${sn[k]&&!/^(Empty|Nothing|All units are idle|No memory|The stations are empty)/.test(sn[k])?'act':''}"><b>${i+1}</b><span>${esc(n)}</span><p>${esc(S.cycle?sn[k]||'—':i?'—':'Press Step to start the clock.')}</p></li>`).join('');
 }
 
+function memView(){
+  const c=S.cycle,ad=new Set([...Object.keys(S.P.mem),...Object.keys(S.mem),...Object.keys(S.touch)].map(Number));
+  for(const d of S.all)if(d.addr!=null&&!badAddr(d.addr)&&d.st!=='X')ad.add(d.addr);
+  const pend={};for(const d of S.rob)if(d.ins.t==='S'&&d.addr!=null&&!d.exc)pend[d.addr]=d;
+  const L=[...ad].sort((a,b)=>a-b);
+  if(!L.length){$('memv').innerHTML='<p class="empty">This program doesn’t use memory. Try one of the Memory examples.</p>';return}
+  $('memv').innerHTML=`<p class="mvh">Every word this program uses. A store only changes memory when it commits; until then its value waits in the reorder buffer.</p><table class="mv"><thead><tr><th>Address</th><th>Value</th><th>Last change</th></tr></thead><tbody>`+L.map(a=>{
+    const t=S.touch[a],p=pend[a],now=t&&t.c===c,start=S.P.mem[a]|0;
+    const what=p?`<span class="hot">#${p.id} sw will write ${p.sval} when it commits</span>`:t?.k==='w'?`#${t.id} sw wrote ${t.val} in cycle ${t.c}`:t?`#${t.id} lw read it in cycle ${t.c}`:a in S.P.mem?`set by .data`:'never written';
+    return `<tr class="${now?(t.k==='w'?'mw':'mr'):''}"><td>${hex(a)}</td><td><b>${S.mem[a]|0}</b>${(S.mem[a]|0)!==start?` <s>${start}</s>`:''}</td><td>${what}</td></tr>`}).join('')+'</tbody></table>';
+}
+
 function render(){
   const c=S.cycle,st=S.st;
   $('cyc').textContent=c;$('tot').textContent=total+(capped?'+':'');
   $('scrub').max=total;$('scrub').value=c;
   $('back').disabled=c===0;$('step').disabled=S.done||c>=MAXC;
-  const sd=sel&&S.all[sel-1];if(!sd)sel=null;
-  $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],...(S.cfg.btb?[[`${st.btbHit} of ${st.btbLook}`,'found in the branch target buffer']]:[]),...(st.ret?[[`${st.retMis} of ${st.ret}`,'returns guessed wrong']]:[]),[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
+  const sd=sel&&S.all[sel-1];if(!sd)sel=null;memView();
+  $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],...(S.cfg.btb?[[`${st.btbHit} of ${st.btbLook}`,'found in the branch target buffer']]:[]),...(st.ret?[[`${st.retMis} of ${st.ret}`,'returns guessed wrong']]:[]),[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(S.cfg.spec||st.replay?[[st.replay,'loads replayed']]:[]),...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
   const m=anim&&!matchMedia('(prefers-reduced-motion: reduce)').matches?snapPos():null;anim=false;
   const r=vert?diagramV():diagramH();
   $('dia').setAttribute('viewBox',`0 0 ${r.w} ${r.h}`);$('dia').classList.toggle('v',vert);$('dia').innerHTML=r.o;
   if(m)flip(m,timer&&spd==='fast'?340:380);
   stages();
   if(sd){
-    const I=sd.ins,head=S.rob[0],by=sd.by?(sd.by.why==='exception'?`when #${sd.by.id} raised an exception`:sd.by.why==='jump'?`when decode found that #${sd.by.id} is a jump that fetch did not know about (it was not in the branch target buffer)`:`after branch #${sd.by.id} was mispredicted`):'';
+    const I=sd.ins,head=S.rob[0],by=sd.by?(sd.by.why==='exception'?`when #${sd.by.id} raised an exception`:sd.by.why==='memory order'?`when store #${sd.by.id} found that a younger load had read its address too early (a load replay)`:sd.by.why==='jump'?`when decode found that #${sd.by.id} is a jump that fetch did not know about (it was not in the branch target buffer)`:`after branch #${sd.by.id} was mispredicted`):'';
     const msg={F:sd.wait||'Just fetched. It moves to decode next cycle.',D:sd.wait||'Decoded. Next it is renamed and gets a reorder buffer slot.',IQ:sd.wait||'Every input is ready. It issues as soon as a unit is free.',EX:`Running in ${sd.fu}${sd.note?`: ${sd.note}`:''}. The result is ready in cycle ${sd.doneAt}.`,WB:sd.exc?`Finished with a problem (${sd.exc}). The exception is taken only when it reaches the head of the reorder buffer, in case an older branch turns out to be mispredicted.`:head===sd?'Finished, and the oldest instruction in flight. It commits next cycle.':`Finished (${vtxt(sd)}), but it can't commit until older #${head?.id} does. Results become permanent in program order.`,C:`Committed in cycle ${sd.cAt}${vtxt(sd)?`: ${vtxt(sd)}`:''}.`,X:`Thrown away ${by}.`,EXC:`Raised an exception in cycle ${sd.cAt} (${sd.exc}). It and everything after it were thrown away.`}[sd.st];
     const rows=[['Address',hex(I.pc*4)]];
     if(sd.src)sd.src.forEach(s=>rows.push([`Input x${s.r}`,s.r?`p${s.p}${s.tag&&sd.st==='IQ'?`, from #${s.tag.id}${s.tag.readyAt!=null?`, ready in cycle ${s.tag.readyAt}`:''}`:` = ${val(s)}`}`:'0']));

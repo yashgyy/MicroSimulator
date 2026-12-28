@@ -272,6 +272,27 @@
    0
   ]
  },
+ "Why a register map and physical registers": {
+  "cycles": 17,
+  "done": true,
+  "regs": [
+   3,
+   4,
+   25,
+   14,
+   6,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
  "Reuse one register many times": {
   "cycles": 13,
   "done": true,
@@ -598,6 +619,48 @@
    4,
    0,
    0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Load goes ahead of an unknown store": {
+  "cycles": 22,
+  "done": true,
+  "regs": [
+   1024,
+   4,
+   256,
+   0,
+   9,
+   18,
+   1,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Load guessed wrong: replay": {
+  "cycles": 37,
+  "done": true,
+  "regs": [
+   1024,
+   4,
+   256,
+   0,
+   2,
+   4,
+   3,
    0,
    0,
    0,

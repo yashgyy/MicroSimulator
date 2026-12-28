@@ -99,6 +99,7 @@ li{margin:4px 0}
   <li>Memory holds 32-bit words at byte addresses from <code>0x0000</code> to <code>0xfffc</code>. Each word is 4 bytes, so a word's address must be a multiple of 4.</li>
   <li>Memory starts as all zeros. Put values in it with <code>.data</code>, followed by the first address and then the words: <code>.data 0x100 5 6 7</code> puts 5 at 0x100, 6 at 0x104 and 7 at 0x108.</li>
   <li>A load takes 1 cycle to work out the address, plus 2 cycles on an L1 cache hit or the miss penalty on a miss. A load straight after a store to the same address takes the value from the store in 2 cycles.</li>
+  <li>A load normally waits until every older store knows its address. With <b>Loads past unknown stores</b> set to <b>Go ahead</b>, it reads memory straight away instead; if an older store then turns out to write the same address, the load is replayed: it and everything after it are thrown away and fetched again.</li>
   <li>The cache has 4 sets of 2 lines, each line 16 bytes (4 words). The set is chosen by address: 0x100–0x10f goes in set 0, 0x110–0x11f in set 1, and so on, starting again at set 0 every 0x40 bytes.</li>
 </ul>
 

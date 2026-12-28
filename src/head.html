@@ -168,6 +168,15 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .pbh.gdx b{color:var(--acc)}
 @media(max-width:600px){.pbh.gdx{display:block;font-size:14px}}
 @media(prefers-reduced-motion:reduce){#dia text.gd .num{animation:none}}
+.mvh{font-size:14px;color:var(--mut);margin:0 0 8px}
+.mv{border-collapse:collapse;width:100%;font-size:14.5px}
+.mv th{text-align:left;font-size:13px;color:var(--mut);font-weight:600;padding:4px 10px;border-bottom:1px solid var(--ln)}
+.mv td{padding:5px 10px;border-bottom:1px solid var(--ln)}
+.mv td:first-child{font-family:"JetBrains Mono",monospace;font-size:13.5px}
+.mv s{color:var(--mut);font-size:13px}
+.mv .hot{color:var(--acc)}
+.mv tr.mw td{background:color-mix(in srgb,var(--acc) 14%,transparent);font-weight:600}
+.mv tr.mr td{background:var(--soft)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
 .legend i{display:inline-block;vertical-align:middle;margin-right:6px}
 .under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
@@ -258,6 +267,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
       <label>Check beq / bne in<select id="eb"><option value="0" selected>Execute</option><option value="1">Decode, when ready</option></select></label>
       <label>Branch target buffer<select id="btb"><option value="4">4 entries</option><option value="8" selected>8 entries</option><option value="16">16 entries</option><option value="0">Perfect (knows every branch)</option></select></label>
       <label>Return address stack<select id="ras"><option value="2">2 entries</option><option value="8" selected>8 entries</option><option value="0">Off</option></select></label>
+      <label>Loads past unknown stores<select id="spec"><option value="0" selected>Wait for the address</option><option value="1">Go ahead, replay if wrong</option></select></label>
       <label>Branch predictor<select id="bp"><option value="2bit" selected>2-bit counters</option><option value="nt">Always not taken</option><option value="t">Always taken</option></select></label>
       <label>L1 miss penalty (cycles)<select id="miss"><option>6</option><option selected>12</option><option>24</option><option>40</option></select></label>
     </div>
@@ -286,6 +296,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
   <div class="under">
     <div class="card"><h3>What each stage did this cycle</h3><ol class="stg" id="stages"></ol></div>
     <div class="card why" id="why"></div>
+    <div class="card"><h3>Memory</h3><div id="memv"></div></div>
   </div>
 </div></main>
 
@@ -343,7 +354,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <div><b><i>4</i> Reservation stations</b><p>Hold instructions until their inputs are ready, then issue them, in any order.</p></div>
     <div><b><i>5</i> Integer units</b><p>Two ALUs for add, logic, compare, branches, jumps and calls: 1 cycle each.</p></div>
     <div><b><i>5</i> Multiply / divide</b><p>Multiplies in 3 cycles (a new one can start every cycle) and divides in 8 (one at a time).</p></div>
-    <div><b><i>5</i> Load / store unit</b><p>Works out memory addresses, and takes a load’s value straight from an older store to the same address.</p></div>
+    <div><b><i>5</i> Load / store unit</b><p>Works out memory addresses, and takes a load’s value straight from an older store to the same address. It can also let a load go ahead of a store whose address isn’t known yet, and replay it if that guess was wrong.</p></div>
     <div><b><i>6</i> L1 data cache</b><p>A small, fast copy of recently used memory: 4 sets of 2 lines, 16 bytes each. A hit takes 2 cycles.</p></div>
     <div><b>Main memory<span class="use">used in 6</span></b><p>Holds all the data; reaching it on a cache miss takes many cycles.</p></div>
     <div><b><i>7</i> Common data bus</b><p>Carries each finished result to the registers and to every instruction waiting for it.</p></div>

@@ -49,7 +49,7 @@ function init(P,cfg){
     mem:{...P.mem},cache:[0,1,2,3].map(()=>[{v:0},{v:0}]),lru:0,pred:Array(16).fill(1),all:[],
     act:new Set(),cm:[],redir:null,sn:{},memEv:[],excNow:null,predPc:null,updPc:null,
     btb:Array(cfg.btb||0).fill(null),btbHot:[],btbNew:[],ras:[],rasC:[],rasEv:[],lastT:{},cacheEv:[],
-    st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,btbLook:0,btbHit:0,late:0,ret:0,retMis:0},done:!P.prog.length};
+    touch:{},ldWait:{},st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,replay:0,btbLook:0,btbHit:0,late:0,ret:0,retMis:0},done:!P.prog.length};
 }
 const mark=(d,c,L)=>{d.ev[c]=L};
 const ready=(s,c)=>!s.tag||(s.tag.readyAt!=null&&c>=s.tag.readyAt);
@@ -163,9 +163,10 @@ function exec(S,d,u,c){
     case'S':d.addr=a+I.imm;d.sval=b;lat=1;if(badAddr(d.addr)){d.exc=`bad address ${hex(d.addr)}`;d.note=d.exc}else d.note=`address ${hex(d.addr)}`;break;
     case'L':{d.addr=a+I.imm;
       if(badAddr(d.addr)){d.exc=`bad address ${hex(d.addr)}`;d.val=0;lat=1;d.note=d.exc;break}
-      const st=[...S.rob].reverse().find(e=>e.id<d.id&&e.ins.t==='S'&&e.addr===d.addr&&!e.exc);
+      d.past=S.rob.filter(e=>e.id<d.id&&e.ins.t==='S'&&e.addr==null).map(e=>e.id);
+      const st=[...S.rob].reverse().find(e=>e.id<d.id&&e.ins.t==='S'&&e.addr===d.addr&&!e.exc);d.fromSt=st?st.id:0;
       if(st){d.val=st.sval;lat=2;S.st.fwd++;d.note=`value forwarded from store #${st.id}`;d.from=`store #${st.id}, forwarded (no cache access)`;S.cacheEv.push({k:'fwd',id:d.id,addr:d.addr,val:d.val,from:st.id});S.memEv.push(`#${d.id} lw ${hex(d.addr)}: took the value ${d.val} from store #${st.id}, no cache access needed`)}
-      else{const r=look(S,d.addr,c);d.val=S.mem[d.addr]|0;lat=1+r.lat;d.note=r.note;S.act.add('mem');
+      else{const r=look(S,d.addr,c);d.val=S.mem[d.addr]|0;lat=1+r.lat;d.note=r.note+(d.past.length?` · went ahead of store #${d.past.join(', #')}`:'');S.act.add('mem');S.touch[d.addr]={k:'r',id:d.id,c,val:d.val};
         d.from=r.kind==='hit'?`L1 cache, set ${r.set} way ${r.way} (hit)`:`main memory, via the L1 cache (miss; the line arrives in cycle ${r.arrive})`;
         S.cacheEv.push({k:r.kind,id:d.id,addr:d.addr,val:d.val,set:r.set,way:r.way,ln:r.ln,arrive:r.arrive});
         S.memEv.push(`#${d.id} lw ${hex(d.addr)}: `+(r.kind==='hit'?`${r.note}: read ${d.val} from the cache (${r.lat} cycles)`:`${r.note}; the value ${d.val} reaches the load in ${r.lat} cycles`))}}
@@ -181,7 +182,7 @@ function issue(S,c){
     if(block){d.wait=`In-order issue: stuck behind #${block.id}, which isn't ready yet.`;d.wU=(d.wU||0)+1;continue}
     const I=d.ins,D=OPS[I.op];let w=null,u=null,inp=false;
     for(const s of d.src)if(!ready(s,c)){w=`Waiting for x${s.r} (p${s.p}) from #${s.tag.id} ${s.tag.ins.op}${s.tag.readyAt!=null?`, which delivers it in cycle ${s.tag.readyAt}`:", which hasn't started yet"}.`;inp=true;break}
-    if(!w&&I.t==='L'){const st=S.rob.find(e=>e.id<d.id&&e.ins.t==='S'&&e.addr==null);if(st)w=`Waiting for older store #${st.id} to work out its address. Until then the core can't tell whether this load reads the same memory.`}
+    if(!w&&I.t==='L'&&(!S.cfg.spec||S.ldWait[I.pc])){const st=S.rob.find(e=>e.id<d.id&&e.ins.t==='S'&&e.addr==null);if(st)w=S.cfg.spec?`Waiting for older store #${st.id} to work out its address. This load was replayed before, so the core now makes it wait.`:`Waiting for older store #${st.id} to work out its address. Until then the core can't tell whether this load reads the same memory.`}
     if(!w){const cls=grp(I);u=S.units.find(x=>x.cls===cls&&x.last!==c&&x.busy<=c);if(!u)w=cls==='alu'?'Both integer units are taken this cycle.':`The ${UNITS.find(x=>x[1]===cls)[0]} unit is busy.`}
     if(w){d.wait=w;if(inp)d.wI=(d.wI||0)+1;else d.wU=(d.wU||0)+1;if(!S.cfg.ooo)block=d;continue}
     exec(S,d,u,c);out.push(d);
@@ -207,7 +208,7 @@ function step(S){
     }
     S.rob.shift();n++;
     if(cfg.ras){if(I.t==='C'){if(S.rasC.length>=cfg.ras)S.rasC.shift();S.rasC.push(I.pc+1)}else if(I.t==='RT')S.rasC.pop()}
-    if(I.t==='S'){S.mem[d.addr]=d.sval;const r=storeLine(S,d.addr,c);S.cacheEv.push({k:'store',id:d.id,addr:d.addr,val:d.sval,set:r.set,way:r.way});S.memEv.push(`#${d.id} sw wrote ${d.sval} to ${hex(d.addr)} as it committed: into the L1 cache (set ${r.set}, way ${r.way}${r.hit?'':', line allocated'}) and main memory`)}
+    if(I.t==='S'){S.mem[d.addr]=d.sval;S.touch[d.addr]={k:'w',id:d.id,c,val:d.sval};const r=storeLine(S,d.addr,c);S.cacheEv.push({k:'store',id:d.id,addr:d.addr,val:d.sval,set:r.set,way:r.way});S.memEv.push(`#${d.id} sw wrote ${d.sval} to ${hex(d.addr)} as it committed: into the L1 cache (set ${r.set}, way ${r.way}${r.hit?'':', line allocated'}) and main memory`)}
     if(d.pd!=null){S.cmap[I.rd]=d.pd;if(d.old)S.free.push(d.old)}
     d.st='C';d.cAt=c;mark(d,c,'C');S.st.commit++;S.cm.push(d);S.act.add(I.t==='S'?'store':'commit');
   }
@@ -223,6 +224,12 @@ function step(S){
     d.st='WB';d.wbAt=c;mark(d,c,'W');S.act.add('cdb');S.act.add('cdb:'+grp(d.ins));
     const I=d.ins;
     if(d.pd!=null)S.prf[d.pd]=d.val;
+    if(I.t==='S'&&!d.exc&&S.cfg.spec){
+      const ld=S.rob.find(e=>e.id>d.id&&e.ins.t==='L'&&e.addr===d.addr&&e.issueAt!=null&&e.fromSt<d.id&&e.st!=='X');
+      if(ld){S.st.replay++;S.ldWait[ld.ins.pc]=1;S.act.add('mis');S.act.add('replay');
+        const k=squash(S,e=>e.id>=ld.id,c,{id:d.id,why:'memory order'});const keep=[...S.rob].reverse().find(e=>e.rasAfter);if(S.cfg.ras)S.ras=keep?[...keep.rasAfter]:[...S.rasC];
+        S.pc=ld.ins.pc;S.redir={by:d.id,to:ld.ins.pc,k,replay:ld.id};
+        wbT.push(`#${d.id} sw now knows its address, ${hex(d.addr)}, but the younger load #${ld.id} already read ${hex(d.addr)} before this store, so it got the old value. #${ld.id} and the ${k-1} instruction${k===2?'':'s'} after it are thrown away and fetched again (a replay). From now on this load waits for older stores`);continue}}
     if(d.exc){wbT.push(`#${d.id} ${I.op} hit a problem (${d.exc}). It is only marked for now; the exception is taken when it reaches commit`);continue}
     wbT.push(`#${d.id} `+(d.pd!=null?`x${I.rd} = ${d.val} into p${d.pd}`:I.t==='RT'?`ret back to ${hex(d.next*4)}, `+(d.next===d.predNext?`guessed right${d.rasSrc==='ras'?' by the return address stack':''}`:d.rasSrc==='btb'?`guessed wrong: fetch used where this ret went last time, ${hex(d.predNext*4)}, but this time it was called from somewhere else`:d.rasSrc==='ras'?`guessed wrong: the return address stack said ${hex(d.predNext*4)}`:`which fetch could not guess`):I.t==='B'?`${I.op} ${d.taken?'taken':'not taken'}${d.next!==d.predNext?(d.btbMiss?', guessed wrong: it was not in the branch target buffer, so fetch did not know it was a branch and carried straight on':', guessed wrong'):', guessed right'}${d.taken&&S.btbNew.length?'; it is added to the branch target buffer':''}`:`${I.op} done`));
     if(isCtl(I)){S.act.add('br');

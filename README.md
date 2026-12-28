@@ -12,6 +12,7 @@ An interactive, cycle-by-cycle simulator of a modern **out-of-order, superscalar
 - **Register renaming** with a physical register file and a free list
 - **Execution units:** two integer ALUs, a multiply/divide unit (divide is not pipelined) and a load/store unit
 - **Memory:** a 4-set, 2-way L1 data cache with LRU replacement and a set miss penalty; loads wait for older store addresses; store-to-load forwarding. Every access is spelled out: which set and way it used, whether it hit, when a missing line arrives from memory, and where each load's data came from
+- **Speculative loads** (optional): a load can go ahead of older stores whose address isn't known yet. If a store then turns out to write the address the load already read, the load and everything after it are replayed, and that load waits from then on. A memory table shows every word the program uses and lights up when a store commits
 - **Branch prediction** with 2-bit counters (or always taken / not taken). A wrong guess flushes the younger instructions and redirects fetch. `beq`/`bne` can optionally be checked in decode when both values are already known
 - **Branch target buffer** (4, 8 or 16 entries, or perfect) that tells fetch where the branches and jumps are. A jump it doesn't know is caught in decode, which throws away what was fetched behind it; the fetch slots behind a jump or a branch guessed taken are shown as dropped
 - **Function calls:** `call label` saves the return address in `x1` and `ret` jumps back to it. A **return address stack** (2 or 8 entries, or off) guesses where each `ret` goes, so fetch doesn't wait for `x1`
@@ -19,7 +20,7 @@ An interactive, cycle-by-cycle simulator of a modern **out-of-order, superscalar
 
 Views: the schematic (it turns into a vertical layout on phones), a stage-by-stage description, the selected instruction's details, hover tracing of inputs and dependents, a pipeline timeline (F D R I E W C), a "where the time went" chart, and a comparison with an in-order and a 1-wide core.
 
-It comes with 42 small example programs, and an instruction reference page (`isa.html`), and you can write your own in a small RISC-V-like assembly language (the syntax is listed on the page).
+It comes with 45 small example programs, and an instruction reference page (`isa.html`), and you can write your own in a small RISC-V-like assembly language (the syntax is listed on the page).
 
 ## Running it
 
