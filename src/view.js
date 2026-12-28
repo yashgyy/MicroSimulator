@@ -244,8 +244,11 @@ function diagramV(){
   head(0,'Branch target buffer',S.cfg.btb?`${S.st.btbHit} of ${S.st.btbLook} found`:'');const bb=btbBox(X,y,Wd);o+=bb.o;y+=bb.h+26;
   head(0,'Return address stack');const rb=rasBox(X,y,Wd);o+=rb.o;y+=rb.h;down(A.has('fetch'));
   head(1,'Fetch');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,ftag(d),!!d.wait])+dropRows(X,y,Wd,22);y+=Math.max(2,cf.w)*22;down(S.dl.some(d=>d.ev[c]==='D'));
-  head(2,'Decode');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);y+=Math.max(2,cf.w)*22;down(any('op:'),180,14);
+  head(2,'Decode');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);y+=Math.max(2,cf.w)*22;
+  const rnL=S.all.filter(d=>d.ev[c]==='R'),rnN=Math.max(2,cf.w);down(rnL.length,180,14);
   head(3,'Rename & dispatch',`${S.free.length} free physical registers`);
+  o+=stack(X,y,Wd,rnN,22,rnL,d=>[`#${d.id} ${d.ins.text}`,d.pd!=null?`x${d.ins.rd} → p${d.pd}`:'no result',false]);y+=rnN*22;
+  o+=T(X+4,y+14,S.renStall?'stalled: '+S.renStall:rnL.length?'each gets a reorder buffer slot and a station':'',S.renStall?'sm hot':'sm');y+=20;down(any('op:'),180,14);
   const cw=(Wd-16)/3,cx=i=>X+i*(cw+8);
   o+=W(`${cx(0)+cw/2},${y+4} ${cx(2)+cw/2},${y+4}`,any('op:'),false);G.forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y+4} ${cx(i)+cw/2},${y+22}`,A.has('op:'+g.g)));y+=38;
   head(4,'Issue · reservation stations');
