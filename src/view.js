@@ -138,7 +138,7 @@ function btbBox(x,y,w){
   if(n>8){o+=T(x+8,y+h-8,`${used.length} of ${n} entries in use`,'sm');if(!used.length)o+=T(x+8,y+33,'empty','dim')}
   for(const[i,k]of ks.entries()){const e=S.btb[k],yy=y+20+i*rh;
     if(nw.has(k))o+=`<rect class="hl nwb" x="${x+2}" y="${yy}" width="${w-4}" height="${rh-1}"/>`;else if(hot.has(k)&&e)o+=`<rect class="hl" x="${x+2}" y="${yy}" width="${w-4}" height="${rh-1}"/>`;
-    o+=e?T(x+8,yy+12,`${hex(e.pc*4)} ${e.op}`)+T(x+w-8,yy+12,e.target==null?'?':hex(e.target*4),'r','end'):T(x+8,yy+12,'—','dim')}
+    o+=e?T(x+8,yy+12,`${hex(e.pc*4)} ${e.op}`)+T(x+w-8,yy+12,e.op==='ret'&&S.cfg.ras?'use stack':e.target==null?'unknown':hex(e.target*4),'r','end'):T(x+8,yy+12,'—','dim')}
   return {o,h};
 }
 /* return address stack: top entry first, each showing the instruction a ret will go back to */
