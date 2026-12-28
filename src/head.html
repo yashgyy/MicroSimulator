@@ -201,8 +201,10 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .sm2{zoom:.9}
 .trbar.on{position:sticky;top:0;z-index:6;box-shadow:0 4px 14px rgb(0 0 0/.12)}
 @media(max-width:880px){.trbar.on .lg2{display:none}.trbar.on .trace{margin:0}}
-.hw2{list-style:none;margin:0;padding:0;display:grid;gap:4px 28px;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr))}
-.hw2 li{display:flex;gap:10px;padding:6px 0;border-top:1px solid var(--ln);font-size:15px;line-height:1.45}
+.hw2{list-style:none;margin:0;padding:0;columns:2 440px;column-gap:32px}
+.hw2 li{display:flex;gap:10px;padding:5px 0;border-top:1px solid var(--ln);font-size:14.5px;line-height:1.45;break-inside:avoid}
+.hw2 em{font-style:normal;font-size:12px;color:var(--mut);border:1px solid var(--ln);border-radius:9px;padding:0 6px;margin-right:2px;white-space:nowrap}
+.hwn{font-size:14px;color:var(--mut);margin:0 0 6px;max-width:none}
 .hw2 i{font-style:normal;font-weight:700;color:var(--acc);min-width:14px}
 .hw2 span{color:var(--mut);font-size:14px}
 .hw2 span b{font-weight:600;color:var(--ink)}
@@ -374,15 +376,25 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
 
 <section class="band sm2" style="padding-top:0" id="hw"><div class="wrap">
   <h2>Hardware units</h2>
+  <p class="hwn">Red numbers are the pipeline stages; the other parts are tables and storage those stages use.</p>
   <ol class="hw2">
-    <li><i>1</i><div><b>Fetch</b>: reads the next instructions each cycle. <span>Uses the <b>branch predictor</b> (taken or not?), the <b>branch target buffer</b> (where does it go?) and the <b>return address stack</b> (where does a ret go back to?).</span></div></li>
-    <li><i>2</i><div><b>Decode</b>: works out what each instruction does and which registers it uses. <span>Also catches jumps fetch missed.</span></div></li>
-    <li><i>3</i><div><b>Rename & dispatch</b>: gives each result a fresh physical register and a reorder buffer slot. <span>Uses the <b>register map</b> (which physical register is each x now?) and the <b>physical registers</b> (where values live).</span></div></li>
-    <li><i>4</i><div><b>Issue</b>: reservation stations hold instructions until their inputs are ready, then start them in any order.</div></li>
-    <li><i>5</i><div><b>Execute</b>: 2 integer units (1 cycle), multiply (3) and divide (8), and the load / store unit. <span>The load / store unit can take a value straight from an older store.</span></div></li>
-    <li><i>6</i><div><b>Memory</b>: the L1 data cache: 4 sets of 2 lines, 16 bytes each. <span>A hit takes 2 cycles; a miss goes to <b>main memory</b>.</span></div></li>
-    <li><i>7</i><div><b>Write back</b>: the common data bus carries each result to everyone waiting for it.</div></li>
-    <li><i>8</i><div><b>Commit</b>: makes results permanent in program order, writes stores to memory, takes exceptions. <span>Uses the <b>reorder buffer</b>, which keeps every instruction in order until then.</span></div></li>
+    <li><i>1</i><div><b>Fetch</b> Reads the next few instructions from memory each cycle, following the branch predictor’s guesses.</div></li>
+    <li><i></i><div><b>Branch predictor</b> <em>used in 1</em> Guesses whether each branch will be taken, using a 2-bit counter per branch.</div></li>
+    <li><i></i><div><b>Branch target buffer</b> <em>used in 1</em> Remembers which addresses hold a branch, jump, call or return, and where it goes, so fetch can follow it straight away.</div></li>
+    <li><i></i><div><b>Return address stack</b> <em>used in 1</em> Remembers where each call should return to, so fetch knows where a ret goes before it runs.</div></li>
+    <li><i>2</i><div><b>Decode</b> Works out what each instruction does and which registers it uses; it also catches jumps fetch missed.</div></li>
+    <li><i>3</i><div><b>Rename & dispatch</b> Gives each result a fresh physical register, a reorder buffer slot and a reservation station.</div></li>
+    <li><i></i><div><b>Register map</b> <em>used in 3</em> Says which physical register currently holds each of x1 to x15.</div></li>
+    <li><i></i><div><b>Physical registers</b> <em>used in 3 and 7</em> The real storage for values; there are more of them than x registers, so instructions don’t clash over names.</div></li>
+    <li><i>4</i><div><b>Reservation stations</b> Hold instructions until their inputs are ready, then issue them, in any order.</div></li>
+    <li><i>5</i><div><b>Integer units</b> Two ALUs for add, logic, compare, branches, jumps and calls: 1 cycle each.</div></li>
+    <li><i>5</i><div><b>Multiply / divide</b> Multiplies in 3 cycles (a new one can start every cycle) and divides in 8 (one at a time).</div></li>
+    <li><i>5</i><div><b>Load / store unit</b> Works out memory addresses, and takes a load’s value straight from an older store to the same address. It can also let a load go ahead of a store whose address isn’t known yet, and replay it if that guess was wrong.</div></li>
+    <li><i>6</i><div><b>L1 data cache</b> A small, fast copy of recently used memory: 4 sets of 2 lines, 16 bytes each. A hit takes 2 cycles.</div></li>
+    <li><i></i><div><b>Main memory</b> <em>used in 6</em> Holds all the data; reaching it on a cache miss takes many cycles.</div></li>
+    <li><i>7</i><div><b>Common data bus</b> Carries each finished result to the registers and to every instruction waiting for it.</div></li>
+    <li><i></i><div><b>Reorder buffer</b> <em>used in 3 and 8</em> Keeps every in-flight instruction in program order, so results can be made permanent in order.</div></li>
+    <li><i>8</i><div><b>Commit</b> Makes the oldest finished results permanent, writes stores to memory, and takes exceptions.</div></li>
   </ol>
 </div></section>
 
