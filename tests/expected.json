@@ -440,6 +440,69 @@
    0
   ]
  },
+ "Call a function once": {
+  "cycles": 11,
+  "done": true,
+  "regs": [
+   4,
+   5,
+   6,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Pass a value in, get one back": {
+  "cycles": 12,
+  "done": true,
+  "regs": [
+   8,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   49,
+   49,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "Call a function in a loop": {
+  "cycles": 28,
+  "done": true,
+  "regs": [
+   8,
+   0,
+   3,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
  "Function call and return": {
   "cycles": 15,
   "done": true,

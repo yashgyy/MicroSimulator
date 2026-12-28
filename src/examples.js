@@ -233,40 +233,63 @@ skip:
     addi x2, x2, -1
     bne  x2, x0, loop
 `},
-{g:'Functions',name:'Function call and return',cyc:2,tip:'1. call double: x1 gets the address after the call, fetch jumps to double, and that address is pushed onto the Return address stack (↩ in the program). 2. ret: fetch pops the top address and goes back there at once, without waiting for x1. 3. The second call pushes a different address, so its ret goes back to the right place too. Set the return address stack to Off: ret then guesses where it went last time, and the second one goes back to the wrong place (22 cycles instead of 15).',src:`# A function called from two places.
-# call saves the return address in x1 and jumps to the function;
-# ret jumps back to the address in x1.
-    li   x5, 3
-    call double         # x6 = 6
-    addi x7, x6, 1      # x7 = 7
-    li   x5, 10
-    call double         # x6 = 20
-    addi x8, x6, 1      # x8 = 21
+{g:'Functions',name:'Call a function once',cyc:2,tip:'The simplest call: go to a function, then come back.',src:`    call setup        # go to setup
+    addi x3, x2, 1    # back here: x3 = 6
     j    done
-double:
-    add  x6, x5, x5
-    ret
+setup:
+    li   x2, 5        # x2 = 5
+    ret               # go back to where it was called from
 done:
 `},
-{g:'Functions',name:'Nested calls overflow the stack',cyc:8,cfg:{ras:2},tip:'This return address stack has only 2 entries, so the third call pushes the oldest return address off the bottom (cycle 8). The two inner returns are guessed right, but the last ret finds the stack empty and is guessed wrong. Set the return address stack to 8 entries: no wrong guesses, and 24 cycles instead of 28. The sw and lw save x1 in memory, as real programs do.',src:`# Calls nested three deep. Each function saves its return address
-# (x1) on a stack in memory before it calls the next one.
-    li   x14, 0x200     # stack pointer
-    call a
-    addi x10, x0, 1     # back in main
+{g:'Functions',name:'Pass a value in, get one back',cyc:2,tip:'The value goes in x10 and the answer comes back in x10.',src:`    li   x10, 7       # the value to pass in
+    call square       # go to square
+    addi x11, x10, 0  # back here: x11 = 49
+    j    done
+square:
+    mul  x10, x10, x10  # x10 = 7 * 7
+    ret               # go back
+done:
+`},
+{g:'Functions',name:'Call a function in a loop',cyc:2,tip:'The same call three times: after the first, fetch already knows the way there and back.',src:`    li   x2, 3        # call it 3 times
+loop:
+    call add_one      # go to add_one
+    addi x2, x2, -1   # back here: one fewer to go
+    bne  x2, x0, loop
+    j    done
+add_one:
+    addi x3, x3, 1    # x3 = x3 + 1
+    ret               # go back
+done:
+`},
+{g:'Functions',name:'Function call and return',cyc:2,tip:'One function, called from two places. Try the return address stack set to Off.',src:`    li   x5, 3
+    call double       # go to double
+    addi x7, x6, 1    # back here: x7 = 7
+    li   x5, 10
+    call double       # go to double again
+    addi x8, x6, 1    # back here this time: x8 = 21
+    j    done
+double:
+    add  x6, x5, x5   # x6 = x5 + x5
+    ret               # go back to whichever call it came from
+done:
+`},
+{g:'Functions',name:'Nested calls overflow the stack',cyc:8,cfg:{ras:2},tip:'Three calls deep, but the stack only holds 2 return addresses.',src:`    li   x14, 0x200   # stack pointer
+    call a            # main calls a
+    addi x10, x0, 1   # back in main
     j    done
 a:  addi x14, x14, -4
-    sw   x1, 0(x14)     # save the return address
-    call b
-    lw   x1, 0(x14)     # restore it
+    sw   x1, 0(x14)   # save a's return address
+    call b            # a calls b
+    lw   x1, 0(x14)   # load it back
     addi x14, x14, 4
-    ret
+    ret               # back to main
 b:  addi x14, x14, -4
-    sw   x1, 0(x14)
-    call c
+    sw   x1, 0(x14)   # save b's return address
+    call c            # b calls c
     lw   x1, 0(x14)
     addi x14, x14, 4
-    ret
-c:  addi x11, x0, 7
-    ret
+    ret               # back to a
+c:  addi x11, x0, 7   # x11 = 7
+    ret               # back to b
 done:
 `}];
