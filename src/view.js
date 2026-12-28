@@ -1,0 +1,332 @@
+/* ---------- page ---------- */
+let P=null,cfg={w:2,rob:16,iq:3,prf:32,ooo:1,eb:0,bp:'2bit',miss:12},S=null,total=0,sel=null,hov=null,timer=null,exIdx=0,capped=false,anim=false,vert=false;
+const CFG=['w','rob','iq','prf','ooo','eb','miss'];
+const DEF={w:'2',rob:'16',iq:'3',prf:'32',ooo:'1',eb:'0',bp:'2bit',miss:'12'};
+
+function readCfg(){for(const k of CFG)cfg[k]=+$(k).value;cfg.bp=$('bp').value}
+function goto(k){S=init(P,cfg);while(S.cycle<k&&!S.done)step(S);render()}
+function rebuild(keep){
+  const p=parse($('src').value);
+  $('err').innerHTML=p.errs.map(e=>`<li>${esc(e)}</li>`).join('');
+  if(p.errs.length){stop();return}
+  P=p;readCfg();
+  const fin=runAll(P,cfg);total=fin.cycle;capped=!fin.done;
+  const alt=[['This core',cfg,1],[cfg.eb?'Same, but beq / bne checked in execute':'Same, but beq / bne checked in decode',{...cfg,eb:cfg.eb?0:1}],['Same, but in-order issue',{...cfg,ooo:0}],['1-wide, in-order',{...cfg,ooo:0,w:1}]];
+  const res=alt.map(([n,c,me])=>{const r=me?fin:runAll(P,c);return{n,me,cy:r.cycle,ipc:r.cycle?r.st.commit/r.cycle:0,done:r.done}});
+  const mx=Math.max(...res.map(r=>r.cy),1);
+  $('bars').innerHTML=res.map(r=>`<div class="bar${r.me?' me':''}"><p><span>${r.n}</span><span><b>${r.cy}${r.done?'':'+'}</b> cycles · IPC ${r.ipc.toFixed(2)}</span></p><div><i style="width:${r.cy/mx*100}%"></i></div></div>`).join('');
+  goto(Math.min(keep??0,total));
+}
+
+const hue=id=>(id*67)%360;
+const tr=(s,n)=>s.length>n?s.slice(0,Math.max(1,n-1))+'…':s;
+const T=(x,y,s,cls='',a)=>`<text x="${x}" y="${y}"${cls?` class="${cls}"`:''}${a?` text-anchor="${a}"`:''}>${esc(s)}</text>`;
+function vtxt(d){const I=d.ins;if(I.t==='B')return d.taken?'taken':'not taken';if(I.t==='J')return 'jump';if(I.t==='S')return `${d.sval} → ${hex(d.addr)}`;return hasDest(I)?`x${I.rd} = ${d.val}`:''}
+const isWait=(d,c)=>d.st==='IQ'&&!d.src.every(s=>ready(s,c+1));
+const NEW=/[FDRIWC!]/;
+const MARK={WB:'✓',EX:'▸'};
+const DEFS=`<defs>${['h','ha'].map(id=>`<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1L10,5L0,9z" class="${id}"/></marker>`).join('')}</defs>`;
+const W=(pts,on,end=true,cls='')=>`<polyline class="w${on?' on':''}${cls?' '+cls:''}" points="${pts}"${end?` marker-end="url(#${on?'ha':'h'})"`:''}/>`;
+const ST=(x,y,n,name,cls='lb')=>`<text x="${x}" y="${y}" class="${cls}">${n?`<tspan class="num">${n}</tspan> `:''}${esc(name)}</text>`;
+const rowCls=(d,extra='')=>`rw${sel===d.id?' on':NEW.test(d.ev[S.cycle]||'')?' nw':''}${extra}`;
+function chip(d,x,y,w,h,txt,right='',k='p',extra=''){
+  const n=Math.floor((w-12-(right?right.length*7.2+8:0))/7.2);
+  return `<g class="${rowCls(d,extra)}" data-id="${d.id}" data-k="${k}" style="--h:${hue(d.id)}"><title>#${d.id} ${esc(d.ins.text)}</title><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>${T(x+6,y+h/2+4.5,tr(txt,n))}${right?T(x+w-6,y+h/2+4.5,right,'r','end'):''}</g>`;
+}
+// a stacked buffer, like the boxes in a textbook figure: one row per entry
+function stack(x,y,w,n,rh,items,fmt,k='p'){
+  let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${n*rh}"/>`;
+  for(let i=1;i<n;i++)o+=`<line class="sep" x1="${x}" y1="${y+i*rh}" x2="${x+w}" y2="${y+i*rh}"/>`;
+  items.slice(0,n).forEach((d,i)=>{const [txt,right,dim]=fmt(d);o+=chip(d,x+1,y+i*rh+1,w-2,rh-2,txt,right,k,dim?' dm':'')});
+  return o;
+}
+
+/* program listing: lines in the core take the colour of their instruction */
+function codeBox(x,y,w,h){
+  const c=S.cycle,L=[],rows=Math.max(3,Math.floor((h-6)/18)),live={},gone={};
+  for(const I of P.prog){for(const l of I.labels)L.push({lab:l});L.push({I})}for(const l of P.endLabels)L.push({lab:l});
+  for(const d of S.all){if(/^(F|D|IQ|EX|WB)$/.test(d.st))(live[d.ins.pc]??=[]).push(d);else if(d.st==='X'&&(d.ev[c]==='X'||d.ev[c-1]==='X'))(gone[d.ins.pc]??=[]).push(d)}
+  const fi=L.findIndex(l=>l.I&&l.I.pc===S.pc),focus=fi<0?L.length-1:fi,old=S.rob[0]?L.findIndex(l=>l.I&&l.I.pc===S.rob[0].ins.pc):-1;
+  let s0=Math.max(0,Math.min(L.length-rows,(old>=0&&old<focus?old:focus)-1));if(focus>=s0+rows)s0=focus-rows+1;s0=Math.max(0,s0);
+  let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
+  L.slice(s0,s0+rows).forEach((l,i)=>{const yy=y+3+i*18;
+    if(l.lab){o+=T(x+24,yy+13,l.lab+':','dim');return}
+    const I=l.I,lv=live[I.pc]||[],gn=gone[I.pc]||[];
+    o+=`<g class="cl${lv.length?' in':''}" data-pc="${I.pc}"${lv.length?` style="--h:${hue(lv[0].id)}"`:''}><rect x="${x+2}" y="${yy}" width="${w-4}" height="17" rx="2"/></g>`;
+    if(I.pc===S.pc&&!S.done)o+=T(x+7,yy+13,'▶','hot');
+    const chips=[...lv.map(d=>[d,0]),...gn.map(d=>[d,1])].slice(0,3);
+    let cx=x+w-5,cw0=chips.reduce((a,[d,g])=>a+(String(d.id).length+(g?2:1))*7.2+11,0);
+    o+=T(x+20,yy+13,hex(I.pc*4),'rk')+T(x+64,yy+13,tr(I.text,Math.floor((w-70-cw0)/7.3)));
+    for(const[d,g]of chips.reverse()){const t=(g?'✕':'')+'#'+d.id,cw=t.length*7.2+8;cx-=cw;
+      o+=`<g class="rw${g?' xx':''}${sel===d.id?' on':''}" data-id="${d.id}" data-k="code" style="--h:${hue(d.id)}"><title>#${d.id} ${g?'thrown away':esc(d.st)}</title><rect x="${cx}" y="${yy+1}" width="${cw}" height="15" rx="3"/>${T(cx+4,yy+12.5,t,'ck')}</g>`;cx-=3}
+  });
+  if(L.length>rows)o+=T(x+w-6,y+h+14,`lines ${s0+1}–${Math.min(L.length,s0+rows)} of ${L.length}`,'sm','end');
+  return o;
+}
+function predBox(x,y,w,max){
+  const cf=S.cfg,brs=P.prog.filter(I=>I.t==='B');let o='',h;
+  if(cf.bp!=='2bit'){h=66;o+=T(x+10,y+20,'Always guesses')+T(x+10,y+38,cf.bp==='t'?'taken':'not taken')}
+  else if(!brs.length){h=66;o+=T(x+10,y+20,'No branches in','dim')+T(x+10,y+38,'this program','dim')}
+  else{const n=Math.min(max,brs.length);h=24+n*22+24;o+=T(x+10,y+16,'branch','sm')+T(x+w-10,y+16,'next guess','sm','end');
+    brs.slice(0,n).forEach((I,i)=>{const v=S.pred[I.pc&15],yy=y+22+i*22,hot=S.predPc===I.pc||S.updPc===I.pc;
+      if(hot)o+=`<rect class="hl" x="${x+2}" y="${yy}" width="${w-4}" height="20"/>`;
+      o+=T(x+8,yy+15,`${hex(I.pc*4)} ${I.op}`)+T(x+w-8,yy+15,`${v>=2?'taken':'not tkn'} ${'▮'.repeat(v)}${'▯'.repeat(3-v)}`,'r','end')})}
+  o+=T(x+10,y+h-8,`${S.st.mis} of ${S.st.br} guesses wrong`,'sm');
+  return {o:`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}"/>`+o,h};
+}
+function regMap(x,y,w,cols){
+  const cw=w/cols,rows=Math.ceil((REGS-1)/cols);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${rows*21.3}"/>`;
+  for(let r=1;r<REGS;r++){const i=r-1,cx=x+(i%cols)*cw,cy=y+Math.floor(i/cols)*21.3,p=S.map[r],ren=p!==S.cmap[r],d=ren&&S.pw[p];
+    if(i%cols)o+=`<line class="sep" x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy+21.3}"/>`;
+    const body=`<title>x${r}: committed value ${archVal(S,r)} in p${S.cmap[r]}${ren?`; newer instructions use p${p}`:''}</title>${T(cx+5,cy+15,`x${r}`,'rk')}${T(cx+cw-5,cy+15,ren?`→p${p}`:String(archVal(S,r)),ren?'r':'','end')}`;
+    o+=d?`<g class="${rowCls(d)}" data-id="${d.id}" data-k="reg" style="--h:${hue(d.id)}"><rect x="${cx+1}" y="${cy+1}" width="${cw-2}" height="19.3"/>${body}</g>`:`<g>${body}</g>`}
+  for(let i=1;i<rows;i++)o+=`<line class="sep" x1="${x}" y1="${y+i*21.3}" x2="${x+w}" y2="${y+i*21.3}"/>`;
+  return o;
+}
+function prfBox(x,y,w){
+  const N=S.cfg.prf,cw=w/8,fr=new Set(S.free),arch=new Set(S.cmap);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${Math.ceil(N/8)*17}"/>`;
+  for(let p=0;p<N;p++){const cx=x+(p%8)*cw,cy=y+Math.floor(p/8)*17,d=S.pw[p];
+    let cls='pa',tip=`p${p}: holds x${S.cmap.indexOf(p)} = ${S.prf[p]} (committed)`;
+    if(fr.has(p)){cls='pf';tip=`p${p}: free`}
+    else if(!arch.has(p)&&d){cls=d.st==='WB'?'pd':'pp';tip=d.st==='WB'?`p${p}: x${d.ins.rd} = ${d.val} from #${d.id}, not committed yet`:`p${p}: waiting for #${d.id} ${d.ins.op}`}
+    const live=cls==='pp'||cls==='pd';
+    o+=`<g class="pc ${cls}${live&&sel===d.id?' on':''}"${live?` data-id="${d.id}" style="--h:${hue(d.id)}"`:''}><title>${esc(tip)}</title><rect x="${cx+1.5}" y="${cy+1.5}" width="${cw-3}" height="14"/>${T(cx+cw/2,cy+12.5,`p${p}`,'','middle')}</g>`}
+  return o;
+}
+function unitBox(g,x,y,w,h,c,short){
+  const ops=S.units.filter(u=>u.cls===g.g).flatMap(u=>u.ops).sort((a,b)=>a.id-b.id),busy=S.units.some(u=>u.cls===g.g&&u.busy>c);
+  let o=`<rect class="un" x="${x}" y="${y}" width="${w}" height="${h}"/>${ST(x+8,y+18,5,short?g.short:g.name,'ut')}`;
+  if(!ops.length)o+=T(x+10,y+h-12,busy?'busy':'idle','sm');
+  const n=short?1:2,ow=(w-16)/n-4;
+  ops.slice(0,n).forEach((d,j)=>{const ox=x+8+j*(ow+4),lab=`#${d.id} ${d.ins.op}`,bw=ow-lab.length*7.3-16;
+    o+=`<g class="${rowCls(d)}" data-id="${d.id}" data-k="p" style="--h:${hue(d.id)}"><title>#${d.id} ${esc(d.ins.text)}: cycle ${Math.max(0,c-d.issueAt)} of ${d.lat}${d.note?' · '+esc(d.note):''}</title><rect x="${ox}" y="${y+h-26}" width="${ow}" height="20" rx="3"/>${T(ox+5,y+h-11.5,`#${d.id} ${d.ins.op}`)}${bw>=8?`<rect class="pgb" x="${ox+ow-bw-5}" y="${y+h-18}" width="${bw}" height="5"/><rect class="pg" x="${ox+ow-bw-5}" y="${y+h-18}" width="${bw*Math.min(1,Math.max(0,c-d.issueAt)/d.lat)}" height="5"/>`:''}</g>`});
+  if(ops.length>n)o+=T(x+w-6,y+18,`+${ops.length-n}`,'sm','end');
+  return o;
+}
+function commitBox(x,y,w){
+  const cm=S.cm||[];let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="30"/>`;
+  if(S.excNow){const d=S.excNow.d;o+=`<g class="rw on" data-id="${d.id}" data-k="p"><rect x="${x+2}" y="${y+2}" width="${w-4}" height="26"/>${T(x+8,y+19.5,tr(`⚠ #${d.id} ${d.ins.op}: ${d.exc}`,Math.floor((w-16)/7.2)))}</g>`}
+  else if(cm.length){const cw=(w-4)/Math.max(cm.length,2);cm.forEach((d,i)=>o+=chip(d,x+2+i*cw,y+2,cw-2,26,`#${d.id} ${d.ins.op} ✓`))}
+  else o+=T(x+10,y+19.5,S.rob.length?tr(`waiting for #${S.rob[0].id} ${S.rob[0].ins.op}`,Math.floor((w-20)/7.2)):'—','dim');
+  return o;
+}
+function memRows(x,y,w){
+  const c=S.cycle;let o='';
+  S.cache.forEach((set,i)=>{const yy=y+i*18;o+=T(x,yy,`set ${i}`,'rk');set.forEach((v,j)=>o+=T(x+w*.27+j*w*.38,yy,v.v?hex(v.ln<<4)+(v.f>c?` ⧗${v.f}`:''):'—',v.v&&v.f>c?'hot':''))});
+  return o;
+}
+const robFmt=(cols,c)=>d=>{const w=isWait(d,c),m=MARK[d.st]||(w?'…':'○');return[cols===1?`#${d.id} ${d.ins.text}`:cols===2?`#${d.id} ${d.ins.op}`:`#${d.id}`,cols===1?(d.st==='WB'?(d.exc?'error':'done'):d.st==='EX'?'run':w?'wait':'ready'):(d.exc&&d.st==='WB'?'⚠':m),w]};
+const G=[{g:'alu',x:90,w:200,rs:'integer',name:'Integer units ×2',short:'Integer'},{g:'mul',x:330,w:180,rs:'mul / div',name:'Multiply / divide',short:'Mul / div'},{g:'mem',x:550,w:190,rs:'load / store',name:'Load / store unit',short:'Ld / st'}];
+
+/* ---------- wide layout, modelled on the textbook figure ---------- */
+function diagramH(){
+  const c=S.cycle,cf=S.cfg,A=S.act,any=p=>[...A].some(a=>a.startsWith(p));
+  const rh=17,top=62,fh=Math.max(2,cf.w)*22;
+  const cols=cf.rob<=8?1:cf.rob<=16?2:4,per=Math.ceil(cf.rob/cols),rrh=Math.min(18,148/per),rw=240/cols,robB=top+per*rrh;
+  const comY=Math.max(robB,top+fh)+34,regY=comY+64,prfY=regY+64+34,prfB=prfY+Math.ceil(cf.prf/8)*17;
+  const opY=prfB+40,opnY=opY+16,cfY=opY+32,rsTop=opY+54,rsH=cf.iq*rh,uTop=rsTop+rsH+38,uH=52,cdbY=uTop+uH+30;
+  const cdb=A.has('cdb'),mis=A.has('mis')&&!S.redir?.early,exc=A.has('exc');
+  let o=DEFS;
+  // 7 write back: the common data bus runs along the bottom into the physical registers, up the left into the reorder buffer, and across into every station
+  o+=W(`26,${cdbY} 760,${cdbY} 760,${prfB+2}`,cdb)+W(`26,${cdbY} 26,18 960,18 960,${top-2}`,cdb)+W(`26,${cfY} 700,${cfY}`,cdb,false);
+  // branch result back to the predictor; exception flush back to fetch
+  o+=W(`${G[0].x},${uTop+30} 52,${uTop+30} 52,${top+144} 110,${top+144} 110,${top+124}`,A.has('br'),true,mis?'mis':'');
+  if(exc)o+=W(`740,${comY+15} 706,${comY+15} 706,${top+fh+16} 335,${top+fh+16} 335,${top+fh+2}`,true,true,'mis');
+  if(A.has('ebr')){const m=S.redir?.early;o+=W(`520,${top+fh} 520,${top+fh+12} 400,${top+fh+12} 400,${top+fh+2}`,true,true,m?'mis':'')+T(528,top+fh+24,m?'decode found a wrong guess':'beq / bne checked in decode','sm hot')}
+  o+=W(`200,${top+40} 238,${top+40}`,A.has('fetch'))+W(`430,${top+fh/2} 468,${top+fh/2}`,S.dl.some(d=>d.ev[c]==='D'));
+  o+=W(`565,${top+fh} 565,${opY}`,any('op:'),false)+W(`120,${opY} 600,${opY}`,any('op:'),false);
+  o+=W(`840,${prfB} 840,${opnY}`,any('opnd:'),false)+W(`170,${opnY} 840,${opnY}`,any('opnd:'),false);
+  o+=W(`860,${robB} 860,${comY-2}`,A.has('commit')||A.has('store')||exc)+W(`860,${comY+30} 860,${regY-2}`,A.has('commit'))+W(`860,${regY+64} 860,${prfY-2}`,any('op:'));
+  o+=W(`980,${comY+15} 992,${comY+15} 992,${rsTop+16} 982,${rsTop+16}`,A.has('store'));
+  for(const g of G){const m=g.x+g.w-20;
+    o+=W(`${g.x+40},${opY} ${g.x+40},${rsTop-2}`,A.has('op:'+g.g))+W(`${g.x+90},${opnY} ${g.x+90},${rsTop-2}`,A.has('opnd:'+g.g))+W(`${g.x+150},${cfY} ${g.x+150},${rsTop-2}`,cdb);
+    o+=W(`${m},${rsTop+rsH} ${m},${uTop-2}`,A.has('iss:'+g.g))+W(`${m},${uTop+uH} ${m},${cdbY}`,A.has('cdb:'+g.g),false)}
+  o+=W(`740,${uTop+26} 778,${rsTop+60}`,A.has('mem')||A.has('store'))+W(`880,${rsTop+106} 880,${rsTop+142}`,S.cache.flat().some(w=>w.v&&w.f>c));
+  // labels on the wires
+  o+=T(116,top+140,mis?'wrong guess: redirect fetch':'branch result','sm'+(mis?' hot':''));
+  if(exc)o+=T(420,top+fh+31,'exception: flush and redirect fetch','sm hot');
+  o+=`<text x="575" y="${opY-8}" class="lb"><tspan class="num">3</tspan> Rename &amp; dispatch</text>`+T(124,opY-6,'operation bus','sm')+T(848,opnY+4,'operand buses','sm');
+  o+=`<text x="30" y="${cdbY+24}" class="lb"><tspan class="num">7</tspan> Write back · common data bus</text>`+T(766,prfB+22,'results','sm');
+  o+=T(868,regY-12,'commit map','sm')+T(868,prfY-12,'look up','sm');
+  o+=`<text class="sm" text-anchor="middle" transform="translate(999 ${(comY+rsTop)/2+40}) rotate(90)">store data</text>`;
+  // branch predictor, program
+  o+=`<text x="20" y="${top-14}" class="lb">Branch predictor</text>`+predBox(20,top,180,4).o;
+  const py=top+fh+48;o+=`<text x="240" y="${py-10}" class="lb">Program</text>`+codeBox(240,py,300,opY-40-py);
+  // 1 fetch, 2 decode
+  o+=ST(240,top-14,1,'Fetch')+T(430,top-14,S.done?'done':`PC ${hex(S.pc*4)}`,'sm','end');
+  o+=stack(240,top,190,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,d.ins.t==='B'?(d.predT?'guess T':'guess NT'):'',!!d.wait]);
+  o+=ST(470,top-14,2,'Decode')+stack(470,top,190,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);
+  // reorder buffer, 8 commit, register map, physical registers
+  o+=`<text x="740" y="${top-14}" class="lb">Reorder buffer <tspan class="sm">${S.rob.length} of ${cf.rob}</tspan></text>`;
+  for(let k=0;k<cols;k++)o+=stack(740+k*rw,top,rw,per,rrh,S.rob.slice(k*per,(k+1)*per),robFmt(cols,c),'rob');
+  o+=ST(740,comY-8,8,'Commit')+commitBox(740,comY,240);
+  o+=`<text x="692" y="${regY+18}" class="lb" text-anchor="end">Register map</text>`+T(692,regY+34,'x → physical','sm','end')+regMap(700,regY,280,5);
+  o+=`<text x="692" y="${prfY+14}" class="lb" text-anchor="end">Physical registers</text>`+T(692,prfY+30,`${S.free.length} of ${cf.prf} free`,'sm','end')+prfBox(700,prfY,280);
+  // 4 issue, 5 execute
+  for(const g of G){
+    o+=stack(g.x,rsTop,g.w,cf.iq,rh,S.iq.filter(d=>grp(d.ins)===g.g),d=>[`#${d.id} ${d.ins.text}`,isWait(d,c)?'wait':'ready',isWait(d,c)]);
+    o+=`<text x="${g.x}" y="${rsTop+rsH+16}" class="sm"><tspan class="num">4</tspan> Issue: ${esc(g.rs)}</text>`+unitBox(g,g.x,uTop,g.w,uH,c);
+  }
+  // 6 memory
+  o+=ST(780,rsTop-10,6,'Memory');
+  o+=`<rect class="bx" x="780" y="${rsTop}" width="200" height="106"/>`+T(790,rsTop+18,'L1 data cache','ut')+T(970,rsTop+18,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(790,rsTop+38,190);
+  const mk=Object.keys(S.mem).map(Number).sort((a,b)=>a-b),mr=Math.max(2,Math.min(4,Math.ceil(mk.length/2)));
+  o+=`<rect class="bx" x="780" y="${rsTop+144}" width="200" height="${mr*19+30}"/>`+T(790,rsTop+162,'Main memory','ut')+T(970,rsTop+162,mk.length>8?`${mk.length} words`:'','sm','end');
+  mk.slice(0,8).forEach((a,i)=>{const x=790+(i%2)*96,y=rsTop+182+Math.floor(i/2)*19;o+=T(x,y,hex(a),'rk')+T(x+86,y,String(S.mem[a]),'','end')});
+  if(!mk.length)o+=T(790,rsTop+182,'empty','dim');
+  return {o,w:1010,h:Math.max(cdbY+40,rsTop+144+mr*19+44)};
+}
+
+/* ---------- narrow layout for phones: the same parts, top to bottom ---------- */
+function diagramV(){
+  const c=S.cycle,cf=S.cfg,A=S.act,any=p=>[...A].some(a=>a.startsWith(p)),X=10,Wd=340;let y=22,o=DEFS;
+  const head=(n,name,sub)=>{o+=ST(X,y,n,name)+(sub?T(X+Wd,y,sub,'sm','end'):'');y+=8};
+  const down=(on,x=180,len=20)=>{o+=W(`${x},${y+2} ${x},${y+len}`,on);y+=len+14};
+  head(0,'Program',S.done?'done':`PC ${hex(S.pc*4)}`);o+=codeBox(X,y,Wd,6*18+6);y+=6*18+6+(P.prog.length>6?24:10);
+  head(0,'Branch predictor');const pb=predBox(X,y,Wd,3);o+=pb.o;y+=pb.h;down(A.has('fetch'));
+  head(1,'Fetch');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.fl,d=>[`#${d.id} ${d.ins.text}`,d.ins.t==='B'?(d.predT?'guess T':'guess NT'):'',!!d.wait]);y+=Math.max(2,cf.w)*22;down(S.dl.some(d=>d.ev[c]==='D'));
+  head(2,'Decode');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);y+=Math.max(2,cf.w)*22;down(any('op:'),180,14);
+  head(3,'Rename & dispatch',`${S.free.length} free physical registers`);
+  const cw=(Wd-16)/3,cx=i=>X+i*(cw+8);
+  o+=W(`${cx(0)+cw/2},${y+4} ${cx(2)+cw/2},${y+4}`,any('op:'),false);G.forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y+4} ${cx(i)+cw/2},${y+22}`,A.has('op:'+g.g)));y+=38;
+  head(4,'Issue · reservation stations');
+  G.forEach((g,i)=>{o+=T(cx(i),y+6,g.short,'sm');o+=stack(cx(i),y+12,cw,cf.iq,18,S.iq.filter(d=>grp(d.ins)===g.g),d=>[`#${d.id} ${d.ins.op}`,'',isWait(d,c)])});
+  y+=12+cf.iq*18;G.forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y+2} ${cx(i)+cw/2},${y+22}`,A.has('iss:'+g.g)));y+=26;
+  G.forEach((g,i)=>o+=unitBox(g,cx(i),y,cw,50,c,true));y+=50;
+  // 6 memory hangs off the load / store unit
+  o+=W(`${cx(2)+cw/2},${y} ${cx(2)+cw/2},${y+18}`,A.has('mem')||A.has('store'));
+  const my=y+20;o+=`<rect class="bx" x="${cx(1)}" y="${my}" width="${cw*2+8}" height="96"/>`+ST(cx(1)+8,my+17,6,'L1 cache','ut')+T(cx(1)+cw*2,my+17,`${S.st.hit} hit · ${S.st.miss} miss`,'sm','end')+memRows(cx(1)+8,my+36,cw*2-8);
+  G.slice(0,1).forEach((g,i)=>o+=W(`${cx(0)+cw/2},${y} ${cx(0)+cw/2},${my+112}`,A.has('cdb:'+g.g),false));
+  y=my+112;o+=W(`${X},${y} ${X+Wd},${y}`,A.has('cdb'),false)+W(`${cx(1)+cw/2},${my+96} ${cx(1)+cw/2},${y}`,A.has('cdb:mul')||A.has('cdb:mem'),false);
+  y+=20;o+=ST(X,y,7,'Write back · common data bus');y+=4;down(A.has('cdb'),180,16);
+  const cols=cf.rob<=8?1:cf.rob<=16?2:4,per=Math.ceil(cf.rob/cols),rw=Wd/cols;
+  head(0,'Reorder buffer',`${S.rob.length} of ${cf.rob}`);for(let k=0;k<cols;k++)o+=stack(X+k*rw,y,rw,per,18,S.rob.slice(k*per,(k+1)*per),robFmt(cols,c),'rob');y+=per*18;down(A.has('commit')||A.has('exc'));
+  head(8,'Commit');o+=commitBox(X,y,Wd);y+=30;down(A.has('commit'));
+  head(0,'Register map','x → physical');o+=regMap(X,y,Wd,5);y+=64+26;
+  head(0,'Physical registers',`${S.free.length} of ${cf.prf} free`);o+=prfBox(X,y,Wd);y+=Math.ceil(cf.prf/8)*17+12;
+  return {o,w:360,h:y};
+}
+
+/* ---------- moving rows: each instruction slides from where it was ---------- */
+function snapPos(){
+  const m=new Map(),svg=$('dia');
+  for(const g of svg.querySelectorAll('g[data-k]')){const k=g.dataset.k;if(k!=='p'&&k!=='rob')continue;const b=g.getBBox(),e=m.get(g.dataset.id)||{};e[k]={x:b.x,y:b.y};m.set(g.dataset.id,e)}
+  for(const g of svg.querySelectorAll('g.cl[data-pc]')){const b=g.getBBox();m.set('pc'+g.dataset.pc,{x:b.x+40,y:b.y})}
+  return m;
+}
+function flip(m,dur){
+  const moves=[];
+  for(const g of $('dia').querySelectorAll('g[data-k]')){const k=g.dataset.k;if(k!=='p'&&k!=='rob')continue;
+    const e=m.get(g.dataset.id);let f=e&&(e[k]||e.p||e.rob);
+    if(!f&&k==='p'){const d=S.all[g.dataset.id-1];f=d&&m.get('pc'+d.ins.pc)}
+    if(!f)continue;const b=g.getBBox(),dx=f.x-b.x,dy=f.y-b.y;if(Math.abs(dx)+Math.abs(dy)<1)continue;
+    g.style.transition='none';g.style.transform=`translate(${dx}px,${dy}px)`;moves.push(g)}
+  if(!moves.length)return;
+  $('dia').getBoundingClientRect();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{for(const g of moves){g.style.transition=`transform ${dur}ms cubic-bezier(.3,.7,.3,1)`;g.style.transform=''}}));
+}
+
+/* ---------- hover to trace: inputs and the instructions that use the result ---------- */
+function trace(){
+  const id=hov??sel;
+  for(const e of document.querySelectorAll('.tA,.tP,.tC'))e.classList.remove('tA','tP','tC');
+  const d=id&&S.all[id-1];
+  for(const el of [$('dia'),$('tl'),$('tw')])el.classList.toggle('tracing',!!d);
+  if(!d){$('trace').innerHTML='Hover over an instruction, or tap one, to see what it depends on and what depends on it.';return}
+  const cons=S.all.filter(x=>x.st!=='X'&&x.deps?.includes(d.id)).map(x=>x.id);
+  const tag=(ids,cls)=>{for(const i of ids)for(const e of document.querySelectorAll(`[data-id="${i}"]`))e.classList.add(cls)};
+  tag([d.id],'tA');tag(d.deps||[],'tP');tag(cons,'tC');
+  const ins=(d.src||[]).filter(s=>s.r).map(s=>s.from?`x${s.r} from #${s.from}`:`x${s.r} (already committed)`);
+  $('trace').innerHTML=`<b>#${d.id} ${esc(d.ins.text)}</b> · `+(d.src?(ins.length?`reads ${esc(ins.join(', '))} <i class="kP"></i>`:'reads no registers'):'not renamed yet')+(cons.length?` · its result feeds ${cons.map(i=>'#'+i).join(', ')} <i class="kC"></i>`:hasDest(d.ins)?' · nothing uses its result yet':'');
+}
+
+/* ---------- where the time went ---------- */
+const SEG=[['front end (fetch, decode, rename)','s0'],['waiting for inputs','s1'],['waiting for a unit or its turn','s2'],['executing','s3'],['finished, waiting to commit','s4']];
+function segs(d,c){
+  if(d.fC==null)return null;
+  const end=d.cAt??c;
+  return [(d.rC??c)-d.fC+1,d.wI||0,d.wU||0,d.issueAt!=null?(d.wbAt??c+1)-d.issueAt:0,d.wbAt!=null?end-d.wbAt+1:0];
+}
+function timeChart(){
+  const c=S.cycle,rows=S.all.filter(d=>d.st!=='X').slice(-60),data=rows.map(d=>[d,segs(d,c)]),mx=Math.max(1,...data.map(([,s])=>s.reduce((a,b)=>a+b,0)));
+  const done=S.all.filter(d=>d.st==='C'||d.st==='EXC'),tot=[0,0,0,0,0];for(const d of done)segs(d,c).forEach((v,i)=>tot[i]+=v);
+  const sum=tot.reduce((a,b)=>a+b,0);
+  const key=`<div class="twk">${SEG.map(([n,cl])=>`<span><i class="${cl}"></i>${n}</span>`).join('')}</div>`;
+  const all=sum?`<div class="twt"><p>Across the ${done.length} finished instructions, ${SEG.map(([n],i)=>[n,tot[i]]).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([n,v])=>`<b>${Math.round(v/sum*100)}%</b> of the time went to ${n}`).join(' and ')}.</p><div class="twb">${tot.map((v,i)=>v?`<i class="${SEG[i][1]}" style="width:${v/sum*100}%" title="${SEG[i][0]}: ${Math.round(v/sum*100)}%"></i>`:'').join('')}</div></div>`:'<p class="empty">Step the clock to fill this in.</p>';
+  $('tw').innerHTML=key+all+data.map(([d,s])=>{const t=s.reduce((a,b)=>a+b,0);return `<div class="twr${sel===d.id?' on':''}" data-id="${d.id}"><span class="twl" style="--h:${hue(d.id)}">#${d.id} ${esc(d.ins.op)}</span><div class="twb" style="width:${t/mx*100}%">${s.map((v,i)=>v?`<i class="${SEG[i][1]}" style="width:${v/t*100}%" title="${SEG[i][0]}: ${v} cycle${v>1?'s':''}"></i>`:'').join('')}</div><span class="twn">${t}${/^(C|EXC)$/.test(d.st)?'':'…'}</span></div>`}).join('')+(S.st.squash?`<p class="empty" style="margin-top:8px">${S.st.squash} thrown-away instruction${S.st.squash>1?'s are':' is'} left out.</p>`:'');
+}
+
+const STAGES=[['fetch','Fetch'],['dec','Decode'],['ren','Rename & dispatch'],['iss','Issue'],['ex','Execute'],['mem','Memory'],['wb','Write back'],['com','Commit']];
+function stages(){
+  const sn=S.sn||{};
+  $('stages').innerHTML=STAGES.map(([k,n],i)=>`<li class="${sn[k]&&!/^(Empty|Nothing|All units are idle|No memory|The stations are empty)/.test(sn[k])?'act':''}"><b>${i+1}</b><span>${esc(n)}</span><p>${esc(S.cycle?sn[k]||'—':i?'—':'Press Step to start the clock.')}</p></li>`).join('');
+}
+
+function render(){
+  const c=S.cycle,st=S.st;
+  $('cyc').textContent=c;$('tot').textContent=total+(capped?'+':'');
+  $('scrub').max=total;$('scrub').value=c;
+  $('back').disabled=c===0;$('step').disabled=S.done||c>=MAXC;
+  const sd=sel&&S.all[sel-1];if(!sd)sel=null;
+  $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
+  const m=anim&&!matchMedia('(prefers-reduced-motion: reduce)').matches?snapPos():null;anim=false;
+  const r=vert?diagramV():diagramH();
+  $('dia').setAttribute('viewBox',`0 0 ${r.w} ${r.h}`);$('dia').classList.toggle('v',vert);$('dia').innerHTML=r.o;
+  if(m)flip(m,timer?Math.min(380,700/spd):380);
+  stages();
+  if(sd){
+    const I=sd.ins,head=S.rob[0],by=sd.by?(sd.by.why==='exception'?`when #${sd.by.id} raised an exception`:`after branch #${sd.by.id} was mispredicted`):'';
+    const msg={F:sd.wait||'Just fetched. It moves to decode next cycle.',D:sd.wait||'Decoded. Next it is renamed and gets a reorder buffer slot.',IQ:sd.wait||'Every input is ready. It issues as soon as a unit is free.',EX:`Running in ${sd.fu}${sd.note?`: ${sd.note}`:''}. The result is ready in cycle ${sd.doneAt}.`,WB:sd.exc?`Finished with a problem (${sd.exc}). The exception is taken only when it reaches the head of the reorder buffer, in case an older branch turns out to be mispredicted.`:head===sd?'Finished, and the oldest instruction in flight. It commits next cycle.':`Finished (${vtxt(sd)}), but it can't commit until older #${head?.id} does. Results become permanent in program order.`,C:`Committed in cycle ${sd.cAt}${vtxt(sd)?`: ${vtxt(sd)}`:''}.`,X:`Thrown away ${by}.`,EXC:`Raised an exception in cycle ${sd.cAt} (${sd.exc}). It and everything after it were thrown away.`}[sd.st];
+    const rows=[['Address',hex(I.pc*4)]];
+    if(sd.src)sd.src.forEach(s=>rows.push([`Input x${s.r}`,s.r?`p${s.p}${s.tag&&sd.st==='IQ'?`, from #${s.tag.id}${s.tag.readyAt!=null?`, ready in cycle ${s.tag.readyAt}`:''}`:` = ${val(s)}`}`:'0']));
+    if(sd.pd!=null)rows.push(['Result',`x${I.rd} into p${sd.pd}; frees p${sd.old} when it commits`]);
+    if(I.t==='B')rows.push(['Prediction',`${sd.predT?'taken':'not taken'}${sd.taken!=null?`, actually ${sd.taken?'taken':'not taken'}`:''}`]);
+    if(sd.addr!=null)rows.push(['Memory address',hex(sd.addr)]);
+    $('why').innerHTML=`<h3>Selected instruction</h3><span class="who" style="--h:${hue(sd.id)}">#${sd.id} ${esc(I.text)}</span><div>${esc(msg)}</div><dl>${rows.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
+  }else $('why').innerHTML=`<h3>Selected instruction</h3><p class="empty">Click any instruction in the diagram or the timeline to see where it is and what it is waiting for.</p>`;
+  const rows=S.all.slice(-150),lo=Math.max(1,c-79),cols=[];for(let k=lo;k<=c;k++)cols.push(k);
+  $('tl').innerHTML=`<thead><tr><th></th>${cols.map(k=>`<th>${k}</th>`).join('')}</tr></thead><tbody>${rows.map(d=>`<tr class="${d.st==='X'?'sq':''}${sel===d.id?' on':''}" data-id="${d.id}"><th title="${esc(d.ins.text)}" style="--h:${hue(d.id)}">#${d.id} ${esc(d.ins.text)}</th>${cols.map(k=>{const L=d.ev[k]||'';return `<td class="${L==='!'?'Q':L}${k===c?' now':''}">${L==='X'?'✕':L}</td>`}).join('')}</tr>`).join('')}</tbody>`;
+  const w=$('tlw');w.scrollLeft=w.scrollWidth;
+  if(sel){const r=w.querySelector(`tr[data-id="${sel}"]`);if(r&&(r.offsetTop<w.scrollTop+26||r.offsetTop>w.scrollTop+w.clientHeight-30))w.scrollTop=r.offsetTop-60}else w.scrollTop=w.scrollHeight;
+  timeChart();trace();
+}
+
+function fwd(){if(S.done||S.cycle>=MAXC){stop();return}step(S);anim=true;render()}
+let spd=2;
+const SPN={1:'slow',2:'normal',5:'fast'};
+function stop(){clearInterval(timer);timer=null;$('play').textContent='▶ Play';$('play').classList.remove('on');$('pbh').textContent='Step moves one clock cycle. Play keeps stepping on its own at the chosen speed: slow is 1 cycle a second, normal 2, fast 5. Drag the slider to jump to any cycle.'}
+function play(){if(timer){stop();return}if(S.done)goto(0);$('play').textContent='⏸ Pause';$('play').classList.add('on');$('pbh').textContent=`Playing at ${SPN[spd]} speed, ${spd} cycle${spd>1?'s':''} a second. Press Pause or Step to stop.`;timer=setInterval(()=>{fwd();if(S.done)stop()},1000/spd)}
+
+$('ex').innerHTML=[...new Set(EXAMPLES.map(e=>e.g))].map(g=>`<optgroup label="${esc(g)}">${EXAMPLES.map((e,i)=>e.g===g?`<option value="${i}">${esc(e.name)}</option>`:'').join('')}</optgroup>`).join('');
+const tip=()=>{const x=EXAMPLES[exIdx];$('tip').innerHTML=x&&$('src').value===x.src?`<b>What to watch</b> ${esc(x.tip)}`:'<b>Your program</b> Step through it and watch the lit paths.'};
+$('step').onclick=()=>{stop();fwd()};
+$('back').onclick=()=>{stop();goto(Math.max(0,S.cycle-1))};
+$('reset').onclick=()=>{stop();goto(0)};
+$('end').onclick=()=>{stop();goto(total)};
+$('play').onclick=play;
+for(const b of document.querySelectorAll('.sb'))b.onclick=()=>{spd=+b.dataset.s;for(const x of document.querySelectorAll('.sb'))x.setAttribute('aria-pressed',x===b);if(timer){stop();play()}else $('pbh').textContent=`Speed set to ${SPN[spd]}: press Play to step automatically at ${spd} cycle${spd>1?'s':''} a second.`};
+$('scrub').oninput=e=>{stop();goto(+e.target.value)};
+$('ex').onchange=e=>{stop();exIdx=+e.target.value;const x=EXAMPLES[exIdx];for(const[k,v]of Object.entries({...DEF,...x.cfg}))$(k).value=String(v);$('src').value=x.src;sel=null;rebuild(x.cyc);tip()};
+let deb;$('src').oninput=()=>{stop();clearTimeout(deb);deb=setTimeout(()=>{sel=null;rebuild(0);tip()},350)};
+for(const k of[...CFG,'bp'])$(k).onchange=()=>{stop();rebuild(S?S.cycle:0)};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-id]');if(!t)return;const id=+t.dataset.id;sel=sel===id?null:id;render()});
+for(const id of['dia','tl','tw']){const el=$(id);
+  el.addEventListener('pointerover',e=>{const t=e.target.closest('[data-id]'),n=t?+t.dataset.id:null;if(n!==hov){hov=n;trace()}});
+  el.addEventListener('pointerleave',()=>{hov=null;trace()})}
+document.addEventListener('keydown',e=>{if(/TEXTAREA|SELECT|INPUT/.test(e.target.tagName))return;
+  if(e.key==='ArrowRight'){e.preventDefault();stop();fwd()}else if(e.key==='ArrowLeft'){e.preventDefault();stop();goto(Math.max(0,S.cycle-1))}else if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();play()}});
+const ro=new ResizeObserver(()=>{const v=$('dg').clientWidth<880;if(v!==vert){vert=v;if(S)render()}});ro.observe($('dg'));
+
+function start(d){
+  d=d||{};exIdx=Number.isInteger(d.ex)&&EXAMPLES[d.ex]?d.ex:0;
+  vert=$('dg').clientWidth<880;
+  if(d.cfg){const has=(k,v)=>[...$(k).options].some(o=>o.value===String(v));for(const k of[...CFG,'bp'])if(d.cfg[k]!=null&&has(k,d.cfg[k]))$(k).value=String(d.cfg[k])}
+  $('ex').value=String(exIdx);$('src').value=typeof d.src==='string'?d.src:EXAMPLES[exIdx].src;sel=d.sel??null;
+  rebuild(Number.isInteger(d.cyc)?d.cyc:EXAMPLES[exIdx].cyc);tip();
+  window.claude?.hot?.snapshot?.(()=>({src:$('src').value,cfg,ex:exIdx,cyc:S?S.cycle:0,sel}));
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>

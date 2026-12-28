@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Out-of-order core simulator</title>
+<meta name="description" content="Step through an out-of-order, superscalar processor cycle by cycle: reorder buffer, register renaming, branch prediction, caches and precise exceptions.">
+<meta name="claude:search" content="An interactive textbook-style schematic of an out-of-order microprocessor with a reorder buffer, physical register file, branch predictor and precise exceptions that you step through one clock cycle at a time. Instructions from a short RISC-V style program move as coloured tokens through instruction memory, the instruction queue, operation and operand buses, reservation stations, execution units, the common data bus and the reorder buffer, with the paths used each cycle lit up, plus a pipeline timeline. Similar to a Tomasulo algorithm visualizer or a computer architecture teaching tool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f3f1,#151413);--ink:light-dark(#141210,#ede9e3);--pan:light-dark(#fff,#1e1c1b);--ln:light-dark(#cfc9c0,#3d3834);--mut:light-dark(#5f5850,#a69d92);--acc:light-dark(#c8371e,#ef6447);--accs:light-dark(#f7ddd6,#4d241b);--soft:light-dark(#efece7,#2b2724)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,46px);line-height:1.05;margin:0 0 8px;font-weight:700}
+h2{font-size:24px;line-height:1.1;margin:0 0 12px}
+h3{font-size:17px;margin:0 0 8px}
+p{margin:0 0 12px;max-width:68ch}
+.lead{color:var(--mut);font-size:17px;max-width:none}
+code,textarea{font-family:"JetBrains Mono",ui-monospace,monospace}
+header.band{padding-bottom:12px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
+button.b,select{min-height:44px;padding:0 14px;border:1.5px solid var(--ink);background:var(--pan);color:var(--ink);font:600 16px "Schibsted Grotesk",system-ui,sans-serif;border-radius:6px;cursor:pointer}
+button.b.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.b:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.cyc{font-size:15px;color:var(--mut);margin-left:6px}
+.cyc b{font-size:32px;color:var(--ink);font-weight:700;vertical-align:-4px;margin-right:4px}
+#scrub{flex:1 1 220px;accent-color:var(--acc);min-height:44px}
+.figs{display:flex;flex-wrap:wrap;gap:6px 28px;margin-top:14px}
+.figs div{display:flex;align-items:baseline;gap:6px}
+.figs b{font-size:22px}
+.figs span{font-size:14px;color:var(--mut)}
+.dg{overflow-x:auto;background:var(--pan);border-radius:12px;border:1px solid var(--ln);padding:8px 4px}
+.dg svg{display:block;width:100%;min-width:860px;max-width:1100px;margin:0 auto;height:auto}
+svg text{font:12.5px "JetBrains Mono",ui-monospace,monospace;fill:var(--ink)}
+.bx{fill:var(--pan);stroke:var(--ink);stroke-width:1.4}
+.sep{stroke:var(--ink);stroke-width:.8;opacity:.5}
+.un{fill:var(--soft);stroke:var(--ink);stroke-width:1.4}
+.w{fill:none;stroke:var(--ink);stroke-width:1.4;opacity:.75}
+.w.on{stroke:var(--acc);stroke-width:3;opacity:1}
+.h{fill:var(--ink)}.ha{fill:var(--acc)}
+.lb{font:600 14px "Schibsted Grotesk",system-ui,sans-serif}
+.sm{font:13px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--mut)}
+.ut{font:700 13.5px "Schibsted Grotesk",system-ui,sans-serif}
+.hot{font:600 13px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--acc)}
+.rw{cursor:pointer}
+.rw.on rect{fill:var(--acc)}
+.rw.on text{fill:#fff}
+.rw.dm text{fill:var(--mut)}
+.rw.on.dm text{fill:#fff}
+svg text.r{fill:var(--mut)}
+svg text.rk{fill:var(--mut);font-size:11.5px}
+.rw.on text.r{fill:#fff}
+.pg{fill:var(--acc)}.pgb{fill:var(--ln)}
+.num{fill:var(--acc);font-weight:700}
+.hl{fill:var(--accs)}
+.w.mis.on{stroke-dasharray:7 4}
+.stg{list-style:none;margin:0;padding:0}
+.stg li{display:grid;grid-template-columns:28px 150px minmax(0,1fr);gap:4px 10px;padding:7px 0;border-top:1px solid var(--ln);align-items:baseline;color:var(--mut)}
+.stg li:first-child{border-top:0}
+.stg b{color:var(--acc);font-size:15px}
+.stg span{font-weight:600}
+.stg p{margin:0;font-size:15px}
+.stg li.act{color:var(--ink)}
+@media(max-width:560px){.stg li{grid-template-columns:24px minmax(0,1fr)}.stg p{grid-column:2}}
+.tip{margin:14px 0 0;max-width:none;font-size:16px;padding:10px 14px;background:var(--pan);border-left:4px solid var(--acc);border-radius:4px}
+.tip b{color:var(--acc);margin-right:6px}
+.dg svg.v{min-width:0;max-width:520px}
+.rw rect{fill:light-dark(hsl(var(--h,0) 80% 92%),hsl(var(--h,0) 32% 23%));stroke:transparent}
+.rw.nw rect{stroke:var(--acc);stroke-width:1.6}
+.rw.on rect{fill:var(--acc);stroke:var(--acc)}
+.rw.xx rect{fill:none;stroke:var(--acc);stroke-dasharray:3 2}
+.rw.xx text{fill:var(--acc)}
+.ck{font-size:11px}
+.cl rect{fill:transparent}
+.cl.in rect{fill:light-dark(hsl(var(--h) 80% 92%),hsl(var(--h) 32% 23%))}
+.pc rect{fill:none;stroke:var(--ln)}
+.pc text{font-size:10.5px}
+.pc.pf text{fill:var(--mut);opacity:.6}
+.pc.pa rect{fill:var(--soft)}
+.pc.pp rect{fill:light-dark(hsl(var(--h) 80% 92%),hsl(var(--h) 32% 23%));stroke:var(--mut);stroke-dasharray:3 2}
+.pc.pd rect{fill:light-dark(hsl(var(--h) 75% 85%),hsl(var(--h) 35% 30%));stroke:none}
+.pc[data-id]{cursor:pointer}
+.pc.on rect{fill:var(--acc)}.pc.on text{fill:#fff}
+.tracing .rw:not(.tA):not(.tP):not(.tC),.tracing .pc[data-id]:not(.tA):not(.tP):not(.tC){opacity:.28}
+.rw.tP rect,.pc.tP rect{stroke:var(--ink);stroke-width:2.2;stroke-dasharray:none}
+.rw.tC rect,.pc.tC rect{stroke:var(--acc);stroke-width:2.2;stroke-dasharray:4 2}
+.tl.tracing tbody tr:not(.tA):not(.tP):not(.tC){opacity:.35}
+.tl tr.tP th{box-shadow:inset 4px 0 var(--ink)}.tl tr.tC th{box-shadow:inset 4px 0 var(--acc)}
+.tl tbody th{background:light-dark(hsl(var(--h,0) 80% 94%),hsl(var(--h,0) 30% 20%))}
+.tl td.Q{background:var(--acc);color:#fff}
+.trace{margin:10px 4px 0;font-size:15px;min-height:24px;max-width:none}
+.kP,.kC,.lg-t,.lg-n{display:inline-block;width:16px;height:14px;vertical-align:middle;margin:0 4px;border-radius:2px}
+.kP{border:2.2px solid var(--ink)}.kC{border:2.2px dashed var(--acc)}
+.lg-t{background:linear-gradient(90deg,hsl(10 80% 88%),hsl(140 60% 85%),hsl(220 70% 88%))}
+.lg-n{border:1.6px solid var(--acc)}
+.tw{background:var(--pan);border:1px solid var(--ln);border-radius:12px;padding:14px 16px}
+.twk{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mut);margin-bottom:12px}
+.twk i{display:inline-block;width:14px;height:12px;margin-right:5px;vertical-align:-1px;border-radius:2px}
+.twt{margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--ln)}
+.twt p{margin:0 0 6px;max-width:none}
+.twt .twb{height:20px;width:100%}
+.twr{display:grid;grid-template-columns:96px minmax(0,1fr) 40px;gap:8px;align-items:center;padding:2px 0;cursor:pointer}
+.twr .twb{height:14px}
+.twb{display:flex;border-radius:3px;overflow:hidden;min-width:2px}
+.twb i{display:block;height:100%}
+.twl{font:13px "JetBrains Mono",monospace;padding:1px 6px;border-radius:3px;background:light-dark(hsl(var(--h) 80% 92%),hsl(var(--h) 32% 23%));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.twn{font:13px "JetBrains Mono",monospace;color:var(--mut);text-align:right}
+.twr.on .twl{background:var(--acc);color:#fff}
+.tw.tracing .twr:not(.tA):not(.tP):not(.tC){opacity:.3}
+.twr.tP .twl{box-shadow:inset 0 0 0 2px var(--ink)}.twr.tC .twl{box-shadow:inset 0 0 0 2px var(--acc)}
+.s0{background:var(--ln)}.s1{background:light-dark(#eca08c,#a24a39)}.s2{background:light-dark(#9a8f86,#7a7067)}.s3{background:var(--acc)}.s4{background:light-dark(#3b3530,#d9d1c7)}
+@media(prefers-reduced-motion:reduce){.rw{transition:none!important}}
+.exl{flex-direction:row;align-items:center;gap:10px;font-size:15px;color:var(--ink);font-weight:600}
+.exl select{min-width:0;flex:1 1 300px;max-width:420px}
+.pb{position:sticky;bottom:0;z-index:5;background:var(--bg);border-top:1px solid var(--ln);margin:10px -4px 0;padding:10px 4px 8px;box-shadow:0 -6px 14px -10px rgba(0,0,0,.25)}
+.pbr{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pb .grow{flex:1}
+.pb #scrub{width:100%;margin-top:4px}
+.pbh{margin:2px 0 0;font-size:14px;color:var(--mut);max-width:none}
+.spd{display:inline-flex;align-items:center;gap:0;border:1.5px solid var(--ink);border-radius:6px;overflow:hidden;background:var(--pan)}
+.spl{font-size:13px;color:var(--mut);padding:0 10px}
+.sb{min-height:41px;padding:0 12px;border:0;border-left:1px solid var(--ln);background:var(--pan);color:var(--ink);font:600 15px "Schibsted Grotesk",system-ui,sans-serif;cursor:pointer}
+.sb[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#play.on{background:var(--ink);color:var(--bg)}
+@media(max-width:600px){.spl{display:none}.pb .grow{display:none}.pbh{display:none}}
+.legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
+.legend i{display:inline-block;vertical-align:middle;margin-right:6px}
+.under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
+@media(min-width:900px){.under{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
+.card{background:var(--pan);border:1px solid var(--ln);border-radius:12px;padding:16px 18px}
+.log{margin:0;padding-left:18px;font-size:15px}
+.log li{margin-bottom:5px}
+.why{font-size:15px}
+.why .who{font:600 15px "JetBrains Mono",monospace;display:inline-block;padding:4px 10px;border-radius:5px;margin-bottom:8px;background:light-dark(hsl(var(--h) 72% 87%),hsl(var(--h) 32% 31%))}
+.why dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;font-size:14px;margin:10px 0 0}
+.why dt{color:var(--mut)}.why dd{margin:0}
+.empty{color:var(--mut)}
+.tlw{overflow:auto;max-height:480px;background:var(--pan);border:1px solid var(--ln);border-radius:12px}
+.tl{border-collapse:collapse;font:600 12px "JetBrains Mono",monospace}
+.tl th,.tl td{height:26px;padding:0}
+.tl thead th{position:sticky;top:0;background:var(--pan);color:var(--mut);font-weight:400;min-width:26px;z-index:1}
+.tl tbody th{text-align:left;padding:0 12px;white-space:nowrap;font-weight:400;cursor:pointer;max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.tl td{min-width:26px;width:26px;text-align:center;border-left:1px solid var(--soft)}
+.tl td.F,.tl td.D,.tl td.R{background:var(--soft)}
+.tl td.I{box-shadow:inset 0 0 0 1.5px var(--acc);color:var(--acc)}
+.tl td.E{background:var(--accs)}
+.tl td.W{background:var(--acc);color:#fff}
+.tl td.C{background:var(--ink);color:var(--bg)}
+.tl td.X{color:var(--acc);font-size:14px}
+.tl td.now{outline:1px solid var(--mut)}
+.tl tr.sq th{text-decoration:line-through;color:var(--mut)}
+.tl tr.on th{background:var(--accs)}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mut);margin:0 0 10px}
+.key span b{display:inline-block;width:22px;text-align:center;margin-right:4px;font:600 12px/20px "JetBrains Mono",monospace;border-radius:3px}
+.bot{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.bot{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}}
+textarea{width:100%;min-height:340px;font-size:15px;line-height:1.5;padding:12px;border:1.5px solid var(--ink);border-radius:6px;background:var(--pan);color:var(--ink);resize:vertical;tab-size:4}
+.err{color:var(--acc);font-size:15px;margin:8px 0 0;padding-left:18px}
+label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px}
+.set{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:24px}
+.set select,#ex{width:100%}
+.bars{display:flex;flex-direction:column;gap:10px}
+.bar div{background:var(--soft);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:22px;background:var(--ink)}
+.bar.me i{background:var(--acc)}
+.bar p{display:flex;justify-content:space-between;gap:8px;margin:0 0 3px;font-size:15px;max-width:none}
+.isa{font-size:14px;color:var(--mut)}
+.isa code{color:var(--ink);font-size:13px}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>Inside an out-of-order processor</h1>
+  <p class="lead">Step the clock and watch each instruction travel through the core. Numbers mark the eight stages; paths light up red when the core uses them, and a branch predictor guesses which way each branch goes. Each instruction keeps its colour everywhere. Hover over one to trace its inputs, or click it to see what it is waiting for.</p>
+  <div class="ctl"><label class="exl">Example program<select id="ex"></select></label></div>
+  <p class="tip" id="tip"></p>
+  <div class="figs" id="figs"></div>
+</div></header>
+
+<main class="band" style="padding-top:8px"><div class="wrap">
+  <div class="dg" id="dg"><svg id="dia" viewBox="0 0 1000 900" role="img" aria-label="Schematic of the processor core: instruction queue, reorder buffer, registers, reservation stations, execution units and the common data bus"></svg></div>
+  <div class="pb" id="pb">
+    <div class="pbr">
+      <button class="b" id="reset" title="Back to cycle 0">⏮ Reset</button>
+      <button class="b" id="back" title="One cycle back (left arrow key)">◀ Back</button>
+      <button class="b pri" id="step" title="One cycle forward (right arrow key)">Step ▶</button>
+      <span class="cyc">cycle <b id="cyc">0</b> of <span id="tot">0</span></span>
+      <span class="grow"></span>
+      <button class="b" id="play" title="Step automatically (space bar)">▶ Play</button>
+      <span class="spd" role="group" aria-label="Auto-play speed"><span class="spl">Auto-play speed</span><button class="sb" data-s="1" aria-pressed="false">Slow</button><button class="sb" data-s="2" aria-pressed="true">Normal</button><button class="sb" data-s="5" aria-pressed="false">Fast</button></span>
+      <button class="b" id="end" title="Jump to the last cycle">Run to end ⏭</button>
+    </div>
+    <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Drag to jump to any cycle">
+    <p class="pbh" id="pbh">Step moves one clock cycle. Play keeps stepping on its own at the chosen speed: slow is 1 cycle a second, normal 2, fast 5. Drag the slider to jump to any cycle.</p>
+  </div>
+  <p class="trace" id="trace"></p>
+  <div class="legend"><span><i style="width:26px;height:3px;background:var(--acc)"></i>path used this cycle</span><span><i style="width:26px;height:0;border-top:3px dashed var(--acc)"></i>wrong guess or exception</span><span><i class="lg-t"></i>each instruction keeps its own colour</span><span><i class="lg-n"></i>moved this cycle</span><span><i class="kP"></i>an input it reads</span><span><i class="kC"></i>uses its result</span></div>
+  <div class="under">
+    <div class="card"><h3>What each stage did this cycle</h3><ol class="stg" id="stages"></ol></div>
+    <div class="card why" id="why"></div>
+  </div>
+</div></main>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Pipeline timeline</h2>
+  <div class="key">
+    <span><b style="background:var(--soft)">F</b>fetch</span><span><b style="background:var(--soft)">D</b>decode</span><span><b style="background:var(--soft)">R</b>rename</span><span><b style="box-shadow:inset 0 0 0 1.5px var(--acc);color:var(--acc)">I</b>issue</span><span><b style="background:var(--accs)">E</b>execute</span><span><b style="background:var(--acc);color:#fff">W</b>write back</span><span><b style="background:var(--ink);color:var(--bg)">C</b>commit</span><span><b style="color:var(--acc)">✕</b>thrown away</span><span><b style="background:var(--acc);color:#fff">!</b>exception</span>
+  </div>
+  <div class="tlw" id="tlw"><table class="tl" id="tl"></table></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Where the time went</h2>
+  <p class="lead" style="font-size:16px">Each bar is one instruction, from fetch to commit, split by what it was doing. Long red-pink parts mean it was waiting for an input; long dark parts mean it had finished but was waiting for older instructions to commit.</p>
+  <div class="tw" id="tw"></div>
+</div></section>
+
+<section class="band"><div class="wrap bot">
+  <div>
+    <h2>Program</h2>
+    <textarea id="src" spellcheck="false" aria-label="Assembly program"></textarea>
+    <ul class="err" id="err"></ul>
+    <p class="isa" style="margin-top:12px">Registers <code>x0</code>–<code>x15</code> (<code>x0</code> is always 0). Instructions: <code>add sub and or xor slt sll mul div</code> <code>rd, rs1, rs2</code> · <code>addi slli</code> <code>rd, rs1, imm</code> · <code>li rd, imm</code> · <code>lw rd, off(rs1)</code> · <code>sw rs2, off(rs1)</code> · <code>beq bne blt bge rs1, rs2, label</code> · <code>j label</code>. Put words in memory with <code>.data 0x100 5 6 7</code>. Comments start with <code>#</code>.</p>
+  </div>
+  <div>
+    <h2>Core settings</h2>
+    <div class="set">
+      <label>Width (instructions per cycle)<select id="w"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+      <label>Issue order<select id="ooo"><option value="1" selected>Out of order</option><option value="0">In order</option></select></label>
+      <label>Reorder buffer entries<select id="rob"><option>4</option><option>8</option><option selected>16</option><option>32</option></select></label>
+      <label>Reservation stations per unit<select id="iq"><option>2</option><option selected>3</option><option>4</option><option>6</option></select></label>
+      <label>Physical registers<select id="prf"><option>24</option><option selected>32</option><option>48</option></select></label>
+      <label>Check beq / bne in<select id="eb"><option value="0" selected>Execute</option><option value="1">Decode, when ready</option></select></label>
+      <label>Branch predictor<select id="bp"><option value="2bit" selected>2-bit counters</option><option value="nt">Always not taken</option><option value="t">Always taken</option></select></label>
+      <label>L1 miss penalty (cycles)<select id="miss"><option>6</option><option selected>12</option><option>24</option><option>40</option></select></label>
+    </div>
+    <h2>Same program, other cores</h2>
+    <div class="bars" id="bars"></div>
+    <p class="isa" style="margin-top:14px">Divide by zero, or a load or store to an address that isn't a multiple of 4 (or past 0xffff), raises an exception. Add a <code>handler:</code> label to catch it. Fixed latencies: ALU 1 cycle, multiply 3, divide 8 (not pipelined), load 1 for the address plus 2 on an L1 hit. Two integer units share the integer reservation stations. The L1 cache has 4 sets of 2 ways with 16-byte lines.</p>
+  </div>
+</div></section>
+
+<script>

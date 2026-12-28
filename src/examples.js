@@ -1,0 +1,220 @@
+const EXAMPLES=[
+{g:'Basics',name:'Independent instructions',cyc:4,tip:'Nothing depends on anything else, so the 2-wide core moves them through in pairs. Try width 1 or 4 in the settings.',src:`# Six instructions that don't depend on each other.
+# The core is 2-wide: two per stage, every cycle.
+    li   x1, 1
+    li   x2, 2
+    li   x3, 3
+    li   x4, 4
+    li   x5, 5
+    li   x6, 6
+`},
+{g:'Basics',name:'A chain of dependent adds',cyc:6,tip:'Each add waits in its station (shown as "wait") until the add before it puts its result on the common data bus.',src:`# Each add needs the result of the one before,
+# so they have to run one after another.
+    li   x1, 1
+    add  x2, x1, x1     # needs x1
+    add  x3, x2, x2     # needs x2
+    add  x4, x3, x3     # needs x3
+    add  x5, x4, x4     # needs x4
+`},
+{g:'Basics',name:'Out of order: skip a slow divide',cyc:6,tip:'The divide takes 8 cycles. Watch the independent adds issue and finish while it works, then switch Issue order to "In order" and compare.',src:`# The divide takes 8 cycles. Instructions that don't need
+# its result run while it works.
+    li   x1, 100
+    li   x2, 7
+    div  x3, x1, x2
+    add  x4, x3, x1     # needs x3: has to wait
+    li   x5, 1
+    li   x6, 2
+    add  x7, x5, x6     # independent: runs early
+    add  x8, x7, x6
+    mul  x9, x8, x8
+    addi x10, x9, 3
+    add  x11, x10, x4
+`},
+{g:'Basics',name:'Finish out of order, commit in order',cyc:7,tip:'The two addi finish before the multiply (✓ in the reorder buffer), but commit waits until the multiply at the head is done.',src:`# The multiply takes 3 cycles; the addi after it finish first.
+# They still commit after it, so results appear in program order.
+    li   x1, 6
+    li   x2, 7
+    mul  x3, x1, x2     # slow
+    addi x4, x0, 1      # fast, finishes first
+    addi x5, x0, 2      # fast, finishes first
+`},
+{g:'Hazards',name:'Register renaming',cyc:6,tip:'x1 is written twice. Rename points the second x1 at a fresh physical register (watch the Register map), so "li x1, 5" and the addi go ahead while the divide still reads the old x1.',src:`# x1 is reused for an unrelated value. Without renaming,
+# the second li would have to wait for the divide to read x1.
+    li   x1, 100
+    li   x2, 3
+    div  x3, x1, x2     # reads the first x1 (slow)
+    li   x1, 5          # new x1: renamed, doesn't wait
+    addi x4, x1, 1      # uses the new x1, so x4 = 6
+`},
+{g:'Hazards',name:'One divider: wait for the unit',cyc:7,tip:'The divider is not pipelined. The second divide has its inputs ready but stays in its station until the unit is free.',src:`# The divider handles one divide at a time.
+    li   x1, 90
+    li   x2, 3
+    div  x3, x1, x2     # 8 cycles
+    div  x4, x1, x1     # ready, but the divider is busy
+    add  x5, x3, x4
+`},
+{g:'Hazards',name:'Reorder buffer fills up',cyc:9,cfg:{rob:4},tip:'This example uses a 4-entry reorder buffer. The divide at the head blocks commit, the buffer fills, and rename stalls even though the li instructions are independent.',src:`# Only 4 reorder buffer entries (see Core settings).
+# Nothing can commit past the slow divide, so the
+# buffer fills up and the front end stalls.
+    li   x1, 50
+    li   x2, 5
+    div  x3, x1, x2
+    li   x4, 1
+    li   x5, 2
+    li   x6, 3
+    li   x7, 4
+    li   x8, 5
+`},
+{g:'Hazards',name:'Out of physical registers',cyc:10,cfg:{prf:24},tip:'This example uses 24 physical registers, and x0 to x15 already hold 16 of them. Each li needs a fresh one, and none is freed until an older instruction commits, so rename stalls behind the slow divide.',src:`# Only 24 physical registers (see Core settings): 16 hold
+# x0-x15, leaving 8 free for new results. Nothing frees
+# a register until it commits, and the divide blocks commit.
+    li   x1, 50
+    li   x2, 5
+    div  x3, x1, x2
+    li   x4, 1
+    li   x5, 2
+    li   x6, 3
+    li   x7, 4
+    li   x8, 5
+    li   x9, 6
+    li   x10, 7
+    li   x11, 8
+`},
+{g:'Exceptions',name:'Divide by zero, with a handler',cyc:9,tip:'The addi after the divide finish early, but when the divide reaches commit it raises the exception: everything younger is thrown away and fetch jumps to "handler". x5 and x6 never change.',src:`# Dividing by zero raises an exception. It is only acted on
+# when the divide reaches the head of the reorder buffer, so
+# the registers show exactly the state before it (precise).
+    li   x1, 10
+    li   x2, 0
+    div  x4, x1, x2     # divide by zero!
+    addi x5, x0, 5      # finishes early, then thrown away
+    addi x6, x0, 6      # finishes early, then thrown away
+    j    done
+handler:                # the core jumps here
+    li   x7, -1
+done:
+`},
+{g:'Exceptions',name:'Bad memory address',cyc:6,tip:'The load reads from 0x102, which is not a multiple of 4. There is no handler label, so the program stops at the load; the addi after it never commits.',src:`# Words must sit at multiples of 4. Loading from 0x102
+# raises an exception. With no "handler:" label the
+# program stops there, as an operating system would stop it.
+.data 0x100 7
+    li   x1, 0x102
+    li   x2, 1
+    lw   x3, 0(x1)      # bad address
+    addi x4, x2, 1      # never commits
+`},
+{g:'Memory',name:'Load and store',cyc:9,tip:'The first load misses in the L1 cache and waits for main memory. The second load uses the same cache line. The store writes 42 to memory when it commits.',src:`# Read two numbers from memory, add them,
+# and store the sum back.
+.data 0x100 20 22
+    li   x1, 0x100      # address of the data
+    lw   x2, 0(x1)      # load 20: misses in the L1 cache
+    lw   x3, 4(x1)      # load 22: same cache line
+    add  x4, x2, x3     # 20 + 22 = 42
+    sw   x4, 8(x1)      # store 42 at 0x108
+`},
+{g:'Memory',name:'Load, then use it',cyc:6,tip:'The addi that needs the loaded value waits; the independent addi after it does not.',src:`# A load followed straight away by an instruction that uses it.
+.data 0x100 7
+    li   x1, 0x100
+    lw   x2, 0(x1)      # cache miss: slow
+    addi x3, x2, 1      # needs x2: waits for the load
+    addi x4, x0, 9      # independent: goes ahead
+`},
+{g:'Memory',name:'Cache hits and misses',cyc:8,tip:'The first load misses and brings in the whole 16-byte line. Loads to 0x104 and 0x108 then find it in the cache.',src:`# The first load misses in L1 and waits for memory.
+# The second load wants the same line, so it waits for
+# that same fill. Independent adds keep the core busy.
+.data 0x100 5 6 7 8
+    li   x1, 0x100
+    lw   x2, 0(x1)      # miss
+    lw   x3, 4(x1)      # same line, already on its way
+    add  x4, x2, x3
+    li   x5, 10
+    addi x6, x5, 1
+    addi x7, x6, 1
+    addi x8, x7, 1
+    lw   x9, 8(x1)      # hit once the line is in
+    add  x10, x4, x9
+`},
+{g:'Memory',name:'Store, then load (forwarding)',cyc:7,tip:'The load from 0x400 takes its value straight from the store ahead of it, before the store reaches memory.',src:`# A load right after a store to the same address gets
+# its value straight from the store.
+# A load can't start until every older store knows its address.
+    li   x1, 0x400
+    li   x2, 42
+    mul  x3, x2, x2
+    sw   x3, 0(x1)
+    lw   x4, 0(x1)      # forwarded from the store
+    lw   x5, 4(x1)      # different address: from the cache
+    add  x6, x4, x5
+`},
+{g:'Branches',name:'Branch misprediction',cyc:5,tip:'The predictor guesses "not taken", but the branch is taken. The two wrong-path addi are fetched, then thrown away (✕) and fetch restarts at "equal".',src:`# The branch predictor starts out guessing "not taken".
+# This branch is taken, so the guess is wrong.
+    li   x1, 5
+    li   x2, 5
+    beq  x1, x2, equal  # taken, because x1 == x2
+    addi x3, x0, 111    # wrong path
+    addi x4, x0, 222    # wrong path
+equal:
+    addi x5, x0, 1      # correct path
+    addi x6, x0, 2
+`},
+{g:'Branches',name:'Equality branch checked in decode',cyc:6,cfg:{eb:1},tip:'beq only asks "is x1 equal to x2?", a quick check. Both values are already known when it reaches Decode (stage 2), so the core checks it there and redirects fetch at once, throwing away only what was just fetched. Set "Check beq / bne in" to Execute to compare: 16 cycles instead of 12. blt and bge, which compare sizes, always wait for execute.',src:`# beq and bne only test whether two values are equal.
+# That check is quick, so this core does it in Decode
+# whenever both values are already known.
+    li   x1, 5
+    li   x2, 5
+    addi x7, x0, 7      # some independent work, so that
+    addi x8, x0, 8      # x1 and x2 are ready by the time
+    addi x9, x0, 9      # the branch reaches Decode
+    addi x10, x0, 10
+    addi x11, x0, 11
+    addi x12, x0, 12
+    beq  x1, x2, equal  # taken; the predictor guesses not taken
+    addi x3, x0, 111    # wrong path
+    addi x4, x0, 222    # wrong path
+equal:
+    addi x5, x0, 1
+    addi x6, x0, 2
+`},
+{g:'Branches',name:'Predictor learns a loop',cyc:6,tip:'Watch the counter in the Branch predictor box: it starts at "not taken", is wrong the first time, learns "taken", then is wrong once more when the loop ends.',src:`# A loop that runs 4 times.
+    li   x1, 0
+    li   x2, 4
+loop:
+    addi x1, x1, 1
+    blt  x1, x2, loop   # taken 3 times, then not taken
+    addi x3, x0, 7
+`},
+{g:'Branches',name:'Unconditional jump',cyc:3,tip:'j always jumps, so fetch follows it at once: the skipped li is never fetched and nothing is thrown away.',src:`# j always jumps, so no guessing is needed.
+    li   x1, 1
+    j    over
+    li   x1, 99         # skipped
+over:
+    addi x2, x1, 1      # x2 = 2
+`},
+{g:'Branches',name:'Loop over an array',cyc:16,tip:'The predictor learns the loop branch, so fetch runs ahead and iterations overlap.',src:`# Add up 8 numbers. The branch predictor learns the loop,
+# so the core keeps fetching ahead and overlaps iterations.
+.data 0x200 3 1 4 1 5 9 2 6
+    li   x1, 0x200     # pointer
+    li   x2, 8         # count
+    li   x3, 0         # sum
+loop:
+    lw   x4, 0(x1)
+    add  x3, x3, x4
+    addi x1, x1, 4
+    addi x2, x2, -1
+    bne  x2, x0, loop
+    sw   x3, 0x40(x1)
+`},
+{g:'Branches',name:'Branch that is hard to guess',cyc:20,tip:'The if inside the loop depends on the data, so the predictor is often wrong. Count the ✕ rows in the timeline.',src:`# The if inside this loop depends on the data, so the
+# predictor often guesses wrong.
+.data 0x500 1 0 1 1 0 1 0 0
+    li   x1, 0x500
+    li   x2, 8
+    li   x3, 0
+loop:
+    lw   x4, 0(x1)
+    beq  x4, x0, skip
+    addi x3, x3, 10
+skip:
+    addi x1, x1, 4
+    addi x2, x2, -1
+    bne  x2, x0, loop
+`}];
+
