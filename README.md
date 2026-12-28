@@ -20,7 +20,7 @@ An interactive, cycle-by-cycle simulator of a modern **out-of-order, superscalar
 
 Views: the schematic (it turns into a vertical layout on phones), a stage-by-stage description, the selected instruction's details, hover tracing of inputs and dependents, a pipeline timeline (F D R I E W C), a "where the time went" chart, and a comparison with an in-order and a 1-wide core.
 
-It comes with 45 small example programs, and an instruction reference page (`isa.html`), and you can write your own in a small RISC-V-like assembly language (the syntax is listed on the page).
+It comes with 45 small example programs, an instruction reference page (`isa.html`), and pages explaining two of the settings (`spec.html`, `decode-branch.html`), and you can write your own in a small RISC-V-like assembly language (the syntax is listed on the page).
 
 ## Running it
 

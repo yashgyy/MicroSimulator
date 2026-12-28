@@ -181,6 +181,10 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .mv .dim{color:var(--mut);font-size:13px}
 .mv .who{font-weight:600;padding:1px 6px;border-radius:4px;background:light-dark(hsl(var(--h) 72% 87%),hsl(var(--h) 32% 31%))}
 .mv td:nth-child(2){font-family:"JetBrains Mono",monospace;font-size:13.5px}
+.what{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--acc);color:var(--acc);font-size:12.5px;font-weight:700;text-decoration:none;margin-left:5px;vertical-align:1px;position:relative}
+.what::after{content:"";position:absolute;inset:-12px}
+.what:hover{background:var(--acc);color:var(--pan)}
+@media(max-width:600px){.mv.pr thead{display:none}.mv.pr tr{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:7px 0;border-bottom:1px solid var(--ln)}.mv.pr td{border:0;padding:0 6px}.mv.pr td:nth-child(3),.mv.pr td:nth-child(4){grid-column:1/-1;font-size:13.5px}.mv.pr td:nth-child(3){padding-top:3px}}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
 .legend i{display:inline-block;vertical-align:middle;margin-right:6px}
 .under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
@@ -268,10 +272,10 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
       <label>Reorder buffer entries<select id="rob"><option>4</option><option>8</option><option selected>16</option><option>32</option></select></label>
       <label>Reservation stations per unit<select id="iq"><option>2</option><option selected>3</option><option>4</option><option>6</option></select></label>
       <label>Physical registers<select id="prf"><option>24</option><option selected>32</option><option>48</option></select></label>
-      <label>Check beq / bne in<select id="eb"><option value="0" selected>Execute</option><option value="1">Decode, when ready</option></select></label>
+      <label><span>Check beq / bne in <a class="what" href="decode-branch.html" title="What is this?" aria-label="What is this? Explains this setting">?</a></span><select id="eb"><option value="0" selected>Execute</option><option value="1">Decode, when ready</option></select></label>
       <label>Branch target buffer<select id="btb"><option value="4">4 entries</option><option value="8" selected>8 entries</option><option value="16">16 entries</option><option value="0">Perfect (knows every branch)</option></select></label>
       <label>Return address stack<select id="ras"><option value="2">2 entries</option><option value="8" selected>8 entries</option><option value="0">Off</option></select></label>
-      <label>Loads past unknown stores<select id="spec"><option value="0" selected>Wait for the address</option><option value="1">Go ahead, replay if wrong</option></select></label>
+      <label><span>Loads past unknown stores <a class="what" href="spec.html" title="What is this?" aria-label="What is this? Explains this setting">?</a></span><select id="spec"><option value="0" selected>Wait for the address</option><option value="1">Go ahead, replay if wrong</option></select></label>
       <label>Branch predictor<select id="bp"><option value="2bit" selected>2-bit counters</option><option value="nt">Always not taken</option><option value="t">Always taken</option></select></label>
       <label>L1 miss penalty (cycles)<select id="miss"><option>6</option><option selected>12</option><option>24</option><option>40</option></select></label>
     </div>

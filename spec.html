@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loads past unknown stores · Inside an out-of-order processor</title>
+<meta name="description" content="Memory disambiguation: why a load might wait for older stores, how a processor guesses instead, and what a replay is.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f3f1,#151413);--ink:light-dark(#141210,#ede9e3);--pan:light-dark(#fff,#1e1c1b);--ln:light-dark(#cfc9c0,#3d3834);--mut:light-dark(#5f5850,#a69d92);--acc:light-dark(#c8371e,#ef6447);--soft:light-dark(#ece8e2,#2a2725)}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,16px)}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.1;margin:8px 0 10px}
+h2{font-size:24px;margin:40px 0 10px}
+p{margin:0 0 12px;max-width:72ch}
+.lead{color:var(--mut);font-size:17px}
+a{color:var(--acc)}
+.back{display:inline-block;font-weight:600;text-decoration:none;padding:10px 0;min-height:44px}
+.back:hover{text-decoration:underline}
+code,pre,td.s{font-family:"JetBrains Mono",monospace;font-size:14px}
+pre{background:var(--pan);border:1px solid var(--ln);border-radius:10px;padding:14px 16px;overflow-x:auto;line-height:1.6;margin:0 0 12px}
+.tw{overflow-x:auto;background:var(--pan);border:1px solid var(--ln);border-radius:12px;margin:0 0 12px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 14px;border-bottom:1px solid var(--ln);vertical-align:top}
+tbody tr:last-child td{border-bottom:0}
+th{font-size:13px;color:var(--mut);font-weight:600}
+td.s{white-space:nowrap}
+td.n{font:700 15px "JetBrains Mono",monospace;color:var(--acc);text-align:right;white-space:nowrap}
+tr.g td{background:var(--soft);font-weight:600;font-size:14px;padding:6px 14px}
+ul{padding-left:20px;margin:0 0 12px}
+li{margin:4px 0}
+.box{background:var(--pan);border:1px solid var(--ln);border-radius:12px;padding:14px 18px;margin:0 0 12px}
+.box b{color:var(--acc)}
+.two{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin:0 0 12px}
+.two .box{margin:0}
+.two h3{margin:0 0 6px;font-size:17px}
+.try{border-left:3px solid var(--acc)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<a class="back" href="index.html">← Back to the simulator</a>
+<h1>Loads past unknown stores</h1>
+<p class="lead">This setting decides what a load does when an older store hasn’t worked out its address yet. It is known as <b>memory disambiguation</b>.</p>
+
+<h2>The problem</h2>
+<pre>    sw   x7, 0(x3)      # x3 comes from a slow divide: address unknown
+    lw   x5, 0x200(x0)  # reads 0x200</pre>
+<p>The load is ready to go, but the store before it doesn’t know yet where it writes. If the store turns out to write <code>0x200</code>, the load must get the store’s value, not the old one in memory. Until the store’s address is known, the core can’t tell.</p>
+<p>With registers this never happens: the register names are in the instruction, so rename knows straight away who depends on whom. Memory addresses are only known once they are calculated.</p>
+
+<h2>The two choices</h2>
+<div class="two">
+  <div class="box"><h3>Wait for the address</h3><p>The load waits until every older store knows its address. It is always right, but a load that has nothing to do with the store waits for nothing.</p></div>
+  <div class="box"><h3>Go ahead, replay if wrong</h3><p>The load reads memory straight away, betting that the store writes somewhere else. Usually the bet is right and the load finishes early.</p></div>
+</div>
+
+<h2>When the guess is wrong: a replay</h2>
+<p>When the store finally knows its address, the core checks whether a younger load already read that same address. If one did, that load got the old value. So the load and everything after it are thrown away, and fetch starts again from the load. This time the store’s address is known, so the load takes the value straight from the store.</p>
+<p>A replay costs about as much as a wrong branch guess. To avoid paying it again and again, the core remembers the loads that were caught out, and from then on makes them wait. Real processors do the same with a small table, often called a store set or load wait table.</p>
+
+<h2>Why the results are always right</h2>
+<p>A load that guessed wrong never reaches commit: it is thrown away before its value becomes permanent. So the guess only changes how long the program takes, never its answer. The simulator’s tests check this by running every example both ways.</p>
+
+<h2>Try it</h2>
+<div class="box try"><p><b>Load goes ahead of an unknown store</b>: the load reads a different address, so going ahead is safe. 30 cycles when waiting, 22 when going ahead.</p>
+<p style="margin:0"><b>Load guessed wrong: replay</b>: the load reads the very address the store writes. The first time it is replayed (cycle 16); the second time it waits.</p></div>
+<p>Both are in the Memory group. Switch the setting and press Run to end to compare. Real processors almost always go ahead.</p>
+<p style="margin-top:32px"><a class="back" href="index.html">← Back to the simulator</a></p>
+</div>
+</body>
+</html>

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checking beq / bne in decode · Inside an out-of-order processor</title>
+<meta name="description" content="Why a processor checks some branches early, in decode, instead of waiting for execute, and when that helps.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f3f1,#151413);--ink:light-dark(#141210,#ede9e3);--pan:light-dark(#fff,#1e1c1b);--ln:light-dark(#cfc9c0,#3d3834);--mut:light-dark(#5f5850,#a69d92);--acc:light-dark(#c8371e,#ef6447);--soft:light-dark(#ece8e2,#2a2725)}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,16px)}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.1;margin:8px 0 10px}
+h2{font-size:24px;margin:40px 0 10px}
+p{margin:0 0 12px;max-width:72ch}
+.lead{color:var(--mut);font-size:17px}
+a{color:var(--acc)}
+.back{display:inline-block;font-weight:600;text-decoration:none;padding:10px 0;min-height:44px}
+.back:hover{text-decoration:underline}
+code,pre,td.s{font-family:"JetBrains Mono",monospace;font-size:14px}
+pre{background:var(--pan);border:1px solid var(--ln);border-radius:10px;padding:14px 16px;overflow-x:auto;line-height:1.6;margin:0 0 12px}
+.tw{overflow-x:auto;background:var(--pan);border:1px solid var(--ln);border-radius:12px;margin:0 0 12px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 14px;border-bottom:1px solid var(--ln);vertical-align:top}
+tbody tr:last-child td{border-bottom:0}
+th{font-size:13px;color:var(--mut);font-weight:600}
+td.s{white-space:nowrap}
+td.n{font:700 15px "JetBrains Mono",monospace;color:var(--acc);text-align:right;white-space:nowrap}
+tr.g td{background:var(--soft);font-weight:600;font-size:14px;padding:6px 14px}
+ul{padding-left:20px;margin:0 0 12px}
+li{margin:4px 0}
+.box{background:var(--pan);border:1px solid var(--ln);border-radius:12px;padding:14px 18px;margin:0 0 12px}
+.box b{color:var(--acc)}
+.two{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin:0 0 12px}
+.two .box{margin:0}
+.two h3{margin:0 0 6px;font-size:17px}
+.try{border-left:3px solid var(--acc)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<a class="back" href="index.html">← Back to the simulator</a>
+<h1>Checking beq / bne in decode</h1>
+<p class="lead">This setting decides where the core finds out which way <code>beq</code> and <code>bne</code> really go: in execute, like every other instruction, or early, in decode.</p>
+
+<h2>Why it matters</h2>
+<p>Fetch can’t wait for a branch to be checked, so it guesses which way it goes and carries on. If the guess was wrong, everything fetched after the branch is thrown away and fetch starts again from the right place. The later the core finds out, the more instructions it has fetched on the wrong path, and the more cycles are lost.</p>
+<pre>  1 Fetch → 2 Decode → 3 Rename → 4 Issue → 5 Execute
+                ↑                            ↑
+         checked here (early)        checked here (normal)</pre>
+<p>Decode is three stages earlier than execute, so a wrong guess found in decode throws away less work.</p>
+
+<h2>Why only beq and bne</h2>
+<p><code>beq</code> and <code>bne</code> only ask “are these two values equal?”. That is a quick bit-by-bit comparison, simple enough to build into decode. <code>blt</code> and <code>bge</code> need a full subtraction to tell which number is smaller, which is the job of an ALU, so they always wait for execute.</p>
+
+<h2>When it can’t help</h2>
+<p>Decode can only check the branch if both registers already hold their values. If one of them is still being computed by an instruction just in front, decode has nothing to compare, and the branch goes on to execute like any other. So it helps most when the values were ready long before the branch, for example a loop counter compared with a fixed limit.</p>
+
+<h2>The cost in real hardware</h2>
+<p>Extra comparators in decode need the register values early, which means extra wiring from the register file to the front of the pipeline, and they can make decode slower. Designers weigh that against the cycles saved on wrong guesses.</p>
+
+<h2>Try it</h2>
+<div class="box try"><p style="margin:0"><b>Equality branch checked in decode</b> (in the Branches group): 16 cycles when checked in execute, 13 when checked in decode. Step to cycle 6 to see decode find the wrong guess and redirect fetch.</p></div>
+<p>No other example changes, because their branches either guess right or compare values that aren’t ready yet in decode.</p>
+<p style="margin-top:32px"><a class="back" href="index.html">← Back to the simulator</a></p>
+</div>
+</body>
+</html>

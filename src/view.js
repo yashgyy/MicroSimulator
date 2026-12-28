@@ -331,7 +331,7 @@ function prfView(){
   for(const d of S.cm)if(d.old!=null&&S.pw[d.old])rows.push([d.old,S.pw[d.old],d]);
   rows.sort((a,b)=>a[0]-b[0]);
   if(!rows.length){$('prfv').innerHTML='<p class="empty">No instruction has a physical register yet. Press Step.</p>';return}
-  $('prfv').innerHTML=`<p class="mvh">Each instruction that makes a result gets its own physical register at rename. It holds that value until a later write to the same x register commits.</p><table class="mv"><thead><tr><th>Register</th><th>Written by</th><th>Value</th><th>Status</th></tr></thead><tbody>`+rows.map(([p,d,fr])=>{
+  $('prfv').innerHTML=`<p class="mvh">Each instruction that makes a result gets its own physical register at rename. It holds that value until a later write to the same x register commits.</p><table class="mv pr"><thead><tr><th>Register</th><th>Written by</th><th>Value</th><th>Status</th></tr></thead><tbody>`+rows.map(([p,d,fr])=>{
     const x='x'+d.ins.rd,rp=S.rob.find(e=>e.old===p&&e.pd!=null);
     const val=fr||d.st==='WB'||d.st==='C'?`<b>${S.prf[p]}</b> <span class="dim">since cycle ${d.wbAt}</span>`:d.st==='EX'?`<span class="hot">on its way: arrives in cycle ${d.doneAt}</span>`:`<span class="dim">not yet: #${d.id} hasn’t run</span>`;
     const role=fr?`<span class="dim">freed: #${fr.id} committed a newer ${x}</span>`:S.map[d.ins.rd]===p?`newest ${x}${S.cmap[d.ins.rd]===p?', committed':''}`:rp?`older ${x}: freed when #${rp.id} commits`:`older ${x}`;
