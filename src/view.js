@@ -421,10 +421,11 @@ function timeChart(){
   $('tw').innerHTML=key+all+data.map(([d,s])=>{const t=s.reduce((a,b)=>a+b,0);return `<div class="twr${sel===d.id?' on':''}" data-id="${d.id}"><span class="twl" style="--h:${hue(d.id)}">#${d.id} ${esc(d.ins.op)}</span><div class="twb" style="width:${t/mx*100}%">${s.map((v,i)=>v?`<i class="${SEG[i][1]}" style="width:${v/t*100}%" title="${SEG[i][0]}: ${v} cycle${v>1?'s':''}"></i>`:'').join('')}</div><span class="twn">${t}${/^(C|EXC)$/.test(d.st)?'':'…'}</span></div>`}).join('')+(S.st.squash?`<p class="empty" style="margin-top:8px">${S.st.squash} thrown-away instruction${S.st.squash>1?'s are':' is'} left out.</p>`:'');
 }
 
+const nameIds=t=>esc(t).replace(/#(\d+)(?: ([a-z]+)\b)?/g,(m,id,op,at,str)=>{const d=S.all[id-1];if(!d)return m;const same=op&&op===d.ins.op;return `<span class="sx" data-id="${d.id}" style="--h:${hue(d.id)}">#${d.id} ${esc(d.ins.text)}</span>`+(op&&!same?' '+op:/^ [xf]\d+ =/.test(str.slice(at+m.length))?':':'')});
 const STAGES=[['fetch','Fetch'],['dec','Decode'],['ren','Rename & dispatch'],['iss','Issue'],['ex','Execute'],['mem','Memory'],['wb','Write back'],['com','Commit']];
 function stages(){
   const sn=S.sn||{};
-  $('stages').innerHTML=STAGES.map(([k,n],i)=>`<li class="${sn[k]&&!/^(Empty|Nothing|All units are idle|No memory|The stations are empty)/.test(sn[k])?'act':''}"><b>${i+1}</b><span>${esc(n)}</span><p>${esc(S.cycle?sn[k]||'—':i?'—':'Press Step to start the clock.')}</p></li>`).join('');
+  $('stages').innerHTML=STAGES.map(([k,n],i)=>`<li class="${sn[k]&&!/^(Empty|Nothing|All units are idle|No memory|The stations are empty)/.test(sn[k])?'act':''}"><b>${i+1}</b><span>${esc(n)}</span><p>${S.cycle?(sn[k]?nameIds(sn[k]):'—'):i?'—':'Press Step to start the clock.'}</p></li>`).join('');
 }
 
 function prfView(){
@@ -505,7 +506,7 @@ function gshow(){
   const [i,n,t]=gq[gi++];gclear();
   if(i>=0){for(const el of document.querySelectorAll('#dia text'))if(el.querySelector('.num')?.textContent===String(i+1))el.classList.add('gd');$('stages').children[i]?.classList.add('gd')}
   $('pbh').classList.add('gdx');
-  $('pbh').innerHTML=`<b>Cycle ${S.cycle}${i>=0?` · ${i+1} ${esc(n)}`:''}</b> ${esc(t)}${S.done&&gi>=gq.length?' <b>The program has finished.</b>':''}`;
+  $('pbh').innerHTML=`<b>Cycle ${S.cycle}${i>=0?` · ${i+1} ${esc(n)}`:''}</b> ${nameIds(t)}${S.done&&gi>=gq.length?' <b>The program has finished.</b>':''}`;
   timer=setTimeout(gshow,Math.min(7000,2200+t.length*28));
 }
 function play(){if(timer){stop();return}if(S.done)goto(0);$('play').textContent='⏸ Pause';$('play').classList.add('on');
@@ -528,7 +529,7 @@ for(const k of[...CFG,'bp'])$(k).onchange=()=>{stop();rebuild(S?S.cycle:0)};
 const idAtPc=pc=>{const r=S.all.filter(d=>d.ins.pc===pc&&d.st!=='X');const f=r.find(d=>d.st!=='C');return (f||r[r.length-1])?.id??null};
 const pick=e=>{const t=e.target.closest('[data-id]');if(t)return +t.dataset.id;const l=e.target.closest('#dia [data-pc]');return l?idAtPc(+l.dataset.pc):null};
 document.addEventListener('click',e=>{const id=pick(e);if(id==null)return;sel=sel===id?null:id;render()});
-for(const id of['dia','tl','tw']){const el=$(id);
+for(const id of['dia','tl','tw','stages']){const el=$(id);
   el.addEventListener('pointerover',e=>{const n=pick(e);if(escHold!==undefined){if(n===escHold)return;escHold=undefined}if(n!==hov){hov=n;trace()}});
   el.addEventListener('pointerleave',()=>{hov=null;escHold=undefined;if(hovPc!=null){hovPc=null;redrawDia()}trace()})}
 document.addEventListener('keydown',e=>{if(/TEXTAREA|SELECT|INPUT/.test(e.target.tagName))return;

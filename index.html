@@ -212,6 +212,8 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .ft p{margin:0 auto;font-size:15px;color:var(--mut);text-align:center}
 .ft a{color:var(--acc);font-weight:600}
 #dia .pcv{font:700 19px ui-monospace,Menlo,monospace;fill:var(--ink)}
+.stn{font-size:13px;color:var(--mut);margin:-4px 0 8px;max-width:none}
+.stg .sx{font-size:12px;padding:0 4px;white-space:nowrap}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
 .legend i{display:inline-block;vertical-align:middle;margin-right:6px}
 .under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
@@ -334,7 +336,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
   </div>
   <div class="legend"><span><i style="width:26px;height:3px;background:var(--acc)"></i>path used this cycle</span><span><i style="width:26px;height:0;border-top:3px dashed var(--acc)"></i>wrong guess or exception</span><span><i class="lg-t"></i>each instruction keeps its own colour</span><span><i class="lg-n"></i>moved this cycle</span></div>
   <div class="under">
-    <div class="card c-st"><h3>What each stage did this cycle</h3><ol class="stg" id="stages"></ol></div>
+    <div class="card c-st"><h3>What each stage did this cycle</h3><p class="stn">#1, #2, #3 … number the instructions in the order they were fetched, so #1 is the first one fetched. A thrown-away instruction that is fetched again gets a new number.</p><ol class="stg" id="stages"></ol></div>
     <div class="card why c-sel" id="why"></div>
     <div class="card c-prf"><h3>Physical registers</h3><div id="prfv"></div></div>
     <div class="card c-mem"><h3>Memory</h3><div id="memv"></div></div>
@@ -1199,7 +1201,7 @@ function step(S){
         S.pc=ld.ins.pc;S.redir={by:d.id,to:ld.ins.pc,k,replay:ld.id};
         wbT.push(`#${d.id} sw now knows its address, ${hex(d.addr)}, but the younger load #${ld.id} already read ${hex(d.addr)} before this store, so it got the old value. #${ld.id} and the ${k-1} instruction${k===2?'':'s'} after it are thrown away and fetched again (a replay). From now on this load waits for older stores`);continue}}
     if(d.exc){wbT.push(`#${d.id} ${I.op} hit a problem (${d.exc}). It is only marked for now; the exception is taken when it reaches commit`);continue}
-    wbT.push(`#${d.id} `+(d.pd!=null?`${VR(I.rd,d.val)} into ${PN(d.pd)}`:I.t==='RT'?`ret back to ${hex(d.next*4)}, `+(d.next===d.predNext?`guessed right${d.rasSrc==='ras'?' by the return address stack':''}`:d.rasSrc==='btb'?`guessed wrong: fetch used where this ret went last time, ${hex(d.predNext*4)}, but this time it was called from somewhere else`:d.rasSrc==='ras'?`guessed wrong: the return address stack said ${hex(d.predNext*4)}`:`which fetch could not guess`):I.t==='B'?`${I.op} ${d.taken?'taken':'not taken'}${d.next!==d.predNext?(d.btbMiss?', guessed wrong: it was not in the branch target buffer, so fetch did not know it was a branch and carried straight on':', guessed wrong'):', guessed right'}${d.taken&&S.btbNew.length?'; it is added to the branch target buffer':''}`:`${I.op} done`));
+    wbT.push(`#${d.id} `+(d.pd!=null?`${VR(I.rd,d.val)} into ${PN(d.pd)}`:I.t==='RT'?`ret back to ${hex(d.next*4)}, `+(d.next===d.predNext?`guessed right${d.rasSrc==='ras'?' by the return address stack':''}`:d.rasSrc==='btb'?`guessed wrong: fetch used where this ret went last time, ${hex(d.predNext*4)}, but this time it was called from somewhere else`:d.rasSrc==='ras'?`guessed wrong: the return address stack said ${hex(d.predNext*4)}`:`which fetch could not guess`):I.t==='B'?`${I.op} ${d.taken?'taken':'not taken'}${d.next!==d.predNext?(d.btbMiss?', guessed wrong: it was not in the branch target buffer, so fetch did not know it was a branch and carried straight on':', guessed wrong'):', guessed right'}${d.taken&&S.btbNew.length?'; it is added to the branch target buffer':''}`:`${I.op} finished`));
     if(isCtl(I)){S.act.add('br');
       if(I.t==='RT'){S.st.ret++;S.lastT[I.pc]=d.next;btbPut(S,I,d.next);if(d.next!==d.predNext)S.st.retMis++}
       if(I.t==='B'){S.updPc=I.pc;S.st.br++;const k=I.pc&15;S.pred[k]=Math.max(0,Math.min(3,S.pred[k]+(d.taken?1:-1)));if(d.taken)btbPut(S,I)}
@@ -1694,10 +1696,11 @@ function timeChart(){
   $('tw').innerHTML=key+all+data.map(([d,s])=>{const t=s.reduce((a,b)=>a+b,0);return `<div class="twr${sel===d.id?' on':''}" data-id="${d.id}"><span class="twl" style="--h:${hue(d.id)}">#${d.id} ${esc(d.ins.op)}</span><div class="twb" style="width:${t/mx*100}%">${s.map((v,i)=>v?`<i class="${SEG[i][1]}" style="width:${v/t*100}%" title="${SEG[i][0]}: ${v} cycle${v>1?'s':''}"></i>`:'').join('')}</div><span class="twn">${t}${/^(C|EXC)$/.test(d.st)?'':'…'}</span></div>`}).join('')+(S.st.squash?`<p class="empty" style="margin-top:8px">${S.st.squash} thrown-away instruction${S.st.squash>1?'s are':' is'} left out.</p>`:'');
 }
 
+const nameIds=t=>esc(t).replace(/#(\d+)(?: ([a-z]+)\b)?/g,(m,id,op,at,str)=>{const d=S.all[id-1];if(!d)return m;const same=op&&op===d.ins.op;return `<span class="sx" data-id="${d.id}" style="--h:${hue(d.id)}">#${d.id} ${esc(d.ins.text)}</span>`+(op&&!same?' '+op:/^ [xf]\d+ =/.test(str.slice(at+m.length))?':':'')});
 const STAGES=[['fetch','Fetch'],['dec','Decode'],['ren','Rename & dispatch'],['iss','Issue'],['ex','Execute'],['mem','Memory'],['wb','Write back'],['com','Commit']];
 function stages(){
   const sn=S.sn||{};
-  $('stages').innerHTML=STAGES.map(([k,n],i)=>`<li class="${sn[k]&&!/^(Empty|Nothing|All units are idle|No memory|The stations are empty)/.test(sn[k])?'act':''}"><b>${i+1}</b><span>${esc(n)}</span><p>${esc(S.cycle?sn[k]||'—':i?'—':'Press Step to start the clock.')}</p></li>`).join('');
+  $('stages').innerHTML=STAGES.map(([k,n],i)=>`<li class="${sn[k]&&!/^(Empty|Nothing|All units are idle|No memory|The stations are empty)/.test(sn[k])?'act':''}"><b>${i+1}</b><span>${esc(n)}</span><p>${S.cycle?(sn[k]?nameIds(sn[k]):'—'):i?'—':'Press Step to start the clock.'}</p></li>`).join('');
 }
 
 function prfView(){
@@ -1778,7 +1781,7 @@ function gshow(){
   const [i,n,t]=gq[gi++];gclear();
   if(i>=0){for(const el of document.querySelectorAll('#dia text'))if(el.querySelector('.num')?.textContent===String(i+1))el.classList.add('gd');$('stages').children[i]?.classList.add('gd')}
   $('pbh').classList.add('gdx');
-  $('pbh').innerHTML=`<b>Cycle ${S.cycle}${i>=0?` · ${i+1} ${esc(n)}`:''}</b> ${esc(t)}${S.done&&gi>=gq.length?' <b>The program has finished.</b>':''}`;
+  $('pbh').innerHTML=`<b>Cycle ${S.cycle}${i>=0?` · ${i+1} ${esc(n)}`:''}</b> ${nameIds(t)}${S.done&&gi>=gq.length?' <b>The program has finished.</b>':''}`;
   timer=setTimeout(gshow,Math.min(7000,2200+t.length*28));
 }
 function play(){if(timer){stop();return}if(S.done)goto(0);$('play').textContent='⏸ Pause';$('play').classList.add('on');
@@ -1801,7 +1804,7 @@ for(const k of[...CFG,'bp'])$(k).onchange=()=>{stop();rebuild(S?S.cycle:0)};
 const idAtPc=pc=>{const r=S.all.filter(d=>d.ins.pc===pc&&d.st!=='X');const f=r.find(d=>d.st!=='C');return (f||r[r.length-1])?.id??null};
 const pick=e=>{const t=e.target.closest('[data-id]');if(t)return +t.dataset.id;const l=e.target.closest('#dia [data-pc]');return l?idAtPc(+l.dataset.pc):null};
 document.addEventListener('click',e=>{const id=pick(e);if(id==null)return;sel=sel===id?null:id;render()});
-for(const id of['dia','tl','tw']){const el=$(id);
+for(const id of['dia','tl','tw','stages']){const el=$(id);
   el.addEventListener('pointerover',e=>{const n=pick(e);if(escHold!==undefined){if(n===escHold)return;escHold=undefined}if(n!==hov){hov=n;trace()}});
   el.addEventListener('pointerleave',()=>{hov=null;escHold=undefined;if(hovPc!=null){hovPc=null;redrawDia()}trace()})}
 document.addEventListener('keydown',e=>{if(/TEXTAREA|SELECT|INPUT/.test(e.target.tagName))return;

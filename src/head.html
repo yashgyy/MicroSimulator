@@ -212,6 +212,8 @@ svg text.rk{fill:var(--mut);font-size:11.5px}
 .ft p{margin:0 auto;font-size:15px;color:var(--mut);text-align:center}
 .ft a{color:var(--acc);font-weight:600}
 #dia .pcv{font:700 19px ui-monospace,Menlo,monospace;fill:var(--ink)}
+.stn{font-size:13px;color:var(--mut);margin:-4px 0 8px;max-width:none}
+.stg .sx{font-size:12px;padding:0 4px;white-space:nowrap}
 .legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:10px 4px 0}
 .legend i{display:inline-block;vertical-align:middle;margin-right:6px}
 .under{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:16px}
@@ -334,7 +336,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
   </div>
   <div class="legend"><span><i style="width:26px;height:3px;background:var(--acc)"></i>path used this cycle</span><span><i style="width:26px;height:0;border-top:3px dashed var(--acc)"></i>wrong guess or exception</span><span><i class="lg-t"></i>each instruction keeps its own colour</span><span><i class="lg-n"></i>moved this cycle</span></div>
   <div class="under">
-    <div class="card c-st"><h3>What each stage did this cycle</h3><ol class="stg" id="stages"></ol></div>
+    <div class="card c-st"><h3>What each stage did this cycle</h3><p class="stn">#1, #2, #3 … number the instructions in the order they were fetched, so #1 is the first one fetched. A thrown-away instruction that is fetched again gets a new number.</p><ol class="stg" id="stages"></ol></div>
     <div class="card why c-sel" id="why"></div>
     <div class="card c-prf"><h3>Physical registers</h3><div id="prfv"></div></div>
     <div class="card c-mem"><h3>Memory</h3><div id="memv"></div></div>
