@@ -25,6 +25,19 @@ const EXAMPLES=[
     mv   x8, x7         # copy
     addi x9, x8, 1      # x9 = 5
 `},
+{g:'Basics',name:'Clear a register (zero idiom)',cyc:5,tip:'xor x3, x3, x3 always gives 0, whatever x3 holds. Rename spots this and points x3 at p0, x0\u2019s register, which always holds 0, so the xor doesn\u2019t wait for the slow divide and the addi chain starts at once. 18 cycles; if the xor waited for x3 like a normal xor, it would take 22.',src:`# Clearing a register with xor: the result is 0 whatever x3 held,
+# so it doesn't wait for the slow divide that last wrote x3.
+    li   x1, 100
+    li   x2, 7
+    div  x3, x1, x2     # x3 = 14, takes 8 cycles
+    xor  x3, x3, x3     # x3 = 0: a zero idiom, done at rename
+    addi x3, x3, 1      # these run straight away
+    addi x3, x3, 1
+    addi x3, x3, 1
+    addi x3, x3, 1
+    addi x3, x3, 1
+    addi x3, x3, 1      # x3 = 6
+`},
 {g:'Basics',name:'Add to a register, write it back',cyc:4,tip:'Each addi reads x1 and writes x1 again, so each one waits for the one before. Rename gives every new x1 its own physical register.',src:`    li   x1, 10         # x1 = 10
     addi x1, x1, 5      # read x1, add 5, write x1 again: x1 = 15
     addi x1, x1, 5      # again: x1 = 20

@@ -16,6 +16,10 @@ const UNITS=[['ALU 1','alu',['alu']],['ALU 2','alu',['alu']],['Mul / div','mul',
 const hasDest=I=>/^(R|I|LI|L|C|CV|MV)$/.test(I.t)&&I.rd!==0;
 // a copy from one integer register to another: rename does it by pointing both names at one physical register
 const copyOf=I=>!I.rd||isF(I.rd)?0:I.op==='mv'?I.rs1:I.op==='addi'&&I.imm===0?I.rs1:I.op==='add'?(I.rs2===0?I.rs1:I.rs1===0?I.rs2:0):0;
+// an instruction whose result is always 0, whatever its inputs: rename points rd at p0, x0's register
+const isZero=I=>!!I.rd&&!isF(I.rd)&&((I.op==='xor'||I.op==='sub')&&I.rs1===I.rs2||I.op==='li'&&I.imm===0||I.op==='mv'&&!I.rs1||I.op==='addi'&&!I.rs1&&I.imm===0||(I.op==='add'||I.op==='or')&&!I.rs1&&!I.rs2||I.op==='and'&&(!I.rs1||!I.rs2));
+// what rename can do without executing: copy from a register, or set to 0; null when it has to run
+const elimOf=I=>isZero(I)?0:copyOf(I)||null;
 // jumps that always change the pc: j, call (jump and save the return address in x1) and ret (jump to x1)
 const isJmp=I=>I.t==='J'||I.t==='C'||I.t==='RT',isCtl=I=>isJmp(I)||I.t==='B';
 const grp=I=>{const f=OPS[I.op][1];return f==='div'?'mul':/^f/.test(f)?'fp':f};

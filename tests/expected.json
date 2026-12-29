@@ -83,6 +83,27 @@
    0
   ]
  },
+ "Clear a register (zero idiom)": {
+  "cycles": 18,
+  "done": true,
+  "regs": [
+   100,
+   7,
+   6,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
  "Add to a register, write it back": {
   "cycles": 10,
   "done": true,

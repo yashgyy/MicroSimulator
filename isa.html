@@ -76,7 +76,7 @@ li{margin:4px 0}
     <tr><td class="s">addi rd, rs1, imm</td><td>rd = rs1 + imm</td><td class="s">addi x2, x2, -1</td><td class="n">1</td></tr>
     <tr><td class="s">slli rd, rs1, imm</td><td>rd = rs1 shifted left by imm bits</td><td class="s">slli x3, x1, 2</td><td class="n">1</td></tr>
     <tr><td class="s">li rd, imm</td><td>rd = imm</td><td class="s">li x1, 0x100</td><td class="n">1</td></tr>
-    <tr><td class="s">mv rd, rs1</td><td>rd = rs1 (a copy). Rename does it by pointing rd at the same physical register, so it takes no execution at all (move elimination). <code>add rd, rs1, x0</code> and <code>addi rd, rs1, 0</code> are treated the same way.</td><td class="s">mv x2, x1</td><td class="n">0</td></tr>
+    <tr><td class="s">mv rd, rs1</td><td>rd = rs1 (a copy). Rename does it by pointing rd at the same physical register, so it takes no execution at all (move elimination). <code>add rd, rs1, x0</code> and <code>addi rd, rs1, 0</code> are treated the same way. Likewise <code>li rd, 0</code>, <code>xor rd, rs, rs</code> and <code>sub rd, rs, rs</code>, which always give 0, just point rd at x0’s register (a zero idiom).</td><td class="s">mv x2, x1</td><td class="n">0</td></tr>
     <tr class="g"><td colspan="4">Multiply and divide</td></tr>
     <tr><td class="s">mul rd, rs1, rs2</td><td>rd = rs1 × rs2. Pipelined: a new one can start every cycle.</td><td class="s">mul x3, x1, x2</td><td class="n">3</td></tr>
     <tr><td class="s">div rd, rs1, rs2</td><td>rd = rs1 ÷ rs2, rounded towards zero. Not pipelined: one at a time. Dividing by zero raises an exception.</td><td class="s">div x3, x1, x2</td><td class="n">8</td></tr>

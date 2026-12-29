@@ -225,7 +225,7 @@ function step(S){
   }
   S.free.sort((a,b)=>a-b);S.ffree.sort((a,b)=>a-b);
   if(S.excNow){const{d,k,h}=S.excNow;sn.com=`#${d.id} ${d.ins.op} raised an exception (${d.exc}) as it reached the head of the reorder buffer. It and the ${k} younger instructions are thrown away, so the registers hold exactly the values from before it. `+(h!=null?`Fetch jumps to the handler at ${hex(h*4)}.`:'There is no "handler:" label, so the program stops.')}
-  else sn.com=S.cm.length?`Retired ${S.cm.map(d=>`#${d.id} ${d.ins.op}`+(d.pd!=null?` (${VR(d.ins.rd,d.val)}${d.elim?`, sharing ${PN(d.pd)}`:''}${d.freed?`, frees ${PN(d.old)}`:d.old!==d.pd?`; ${PN(d.old)} is still used by another register`:''})`:'')).join(', ')} in program order. ${S.cm.length>1?'These results are':'This result is'} now permanent.`:S.rob.length?`Waiting: the oldest instruction, #${S.rob[0].id} ${S.rob[0].ins.op}, hasn't finished, and nothing may retire ahead of it.`:'Nothing in flight.';
+  else sn.com=S.cm.length?`Retired ${S.cm.map(d=>`#${d.id} ${d.ins.op}`+(d.pd!=null?` (${VR(d.ins.rd,d.val)}${d.elim?(d.zero?', set to 0 by pointing at p0':`, sharing ${PN(d.pd)}`):''}${d.freed?`, frees ${PN(d.old)}`:d.old!==d.pd?`; ${PN(d.old)} is still used by another register`:''})`:'')).join(', ')} in program order. ${S.cm.length>1?'These results are':'This result is'} now permanent.`:S.rob.length?`Waiting: the oldest instruction, #${S.rob[0].id} ${S.rob[0].ins.op}, hasn't finished, and nothing may retire ahead of it.`:'Nothing in flight.';
   // 7 write back: results go on the common data bus into the physical register file
   const wbT=[],fin=[];for(const u of S.units)for(const d of u.ops)if(d.doneAt===c)fin.push(d);
   fin.sort((a,b)=>a.id-b.id);
@@ -260,7 +260,7 @@ function step(S){
   // 3 rename and dispatch
   const ren=[];let stall='';S.renStall='';
   while(S.dl.length&&ren.length<cfg.w){
-    const d=S.dl[0],g=grp(d.ins),cp=copyOf(d.ins);
+    const d=S.dl[0],g=grp(d.ins),ce=elimOf(d.ins),cp=ce!=null;
     // a load or store also needs a free entry in the load or store queue, which it keeps until it commits
     const qk=d.ins.t==='L'||d.ins.t==='S'?d.ins.t:null,qn=qk&&S.rob.filter(e=>e.ins.t===qk).length,qmax=cfg.lsq||Infinity;let why='';
     if(S.rob.length>=cfg.rob){stall=`The reorder buffer is full (${cfg.rob} entries); it waits for the oldest instruction to commit.`;why='reorder buffer full'}
@@ -271,7 +271,7 @@ function step(S){
     S.dl.shift();
     d.src=SRC[d.ins.t].map(f=>{const r=d.ins[f];if(!r)return{r,p:0,val:0,tag:null};const p=S.map[r],pr=S.pw[p];return pr&&(pr.st==='IQ'||pr.st==='EX')?{r,p,val:0,tag:pr,from:pr.id}:{r,p,val:S.prf[p],tag:null,from:pr?.id}});
     d.deps=[...new Set(d.src.map(s=>s.from).filter(Boolean))];
-    if(cp){d.old=S.map[d.ins.rd];d.pd=S.map[cp];d.elim=cp;S.map[d.ins.rd]=d.pd;S.st.elim=(S.st.elim||0)+1}
+    if(cp){d.old=S.map[d.ins.rd];d.pd=S.map[ce];d.elim=1;d.esrc=ce;d.zero=ce===0;S.map[d.ins.rd]=d.pd;if(d.zero){d.src=[];d.deps=[];S.st.zero=(S.st.zero||0)+1}else S.st.elim=(S.st.elim||0)+1}
     else if(hasDest(d.ins)){d.old=S.map[d.ins.rd];d.pd=freeOf(S,d.ins.rd).shift();S.map[d.ins.rd]=d.pd;S.pw[d.pd]=d}
     d.wait='';d.rC=c;S.rob.push(d);mark(d,c,'R');ren.push(d);
     if(d.early||cp){d.st='WB';d.wbAt=c;continue}
@@ -279,7 +279,7 @@ function step(S){
     S.act.add('op:'+g);if(d.src.some(s=>s.r&&!s.tag))S.act.add('opnd:'+g);
   }
   const rn=ren.filter(d=>!d.elim),el=ren.filter(d=>d.elim);
-  sn.ren=ren.length?(rn.length?`Renamed ${rn.map(d=>`#${d.id} ${d.ins.op}`+(d.pd!=null?` (${RN(d.ins.rd)} → ${PN(d.pd)})`:'')).join(', ')}: ${rn.length>1?'each gets':'it gets'} a reorder buffer slot${rn.some(d=>d.pd!=null)?' and a free physical register for its result':''}, then goes to a reservation station.`:'')+el.map(d=>`${rn.length?' ':''}#${d.id} ${d.ins.op} is a copy of ${RN(d.elim)} (move elimination): ${RN(d.ins.rd)} now points at ${PN(d.pd)}, the register ${RN(d.elim)} already uses, so it needs no new register, no station and no execution. It is finished already.`).join('')+(stall?` Then stalled: ${stall}`:''):stall?`Stalled. ${stall}`:'Nothing to rename.';
+  sn.ren=ren.length?(rn.length?`Renamed ${rn.map(d=>`#${d.id} ${d.ins.op}`+(d.pd!=null?` (${RN(d.ins.rd)} → ${PN(d.pd)})`:'')).join(', ')}: ${rn.length>1?'each gets':'it gets'} a reorder buffer slot${rn.some(d=>d.pd!=null)?' and a free physical register for its result':''}, then goes to a reservation station.`:'')+el.map(d=>`${rn.length?' ':''}`+(d.zero?`#${d.id} ${d.ins.op} always gives 0, whatever is in its registers (a zero idiom): ${RN(d.ins.rd)} now points at p0, the register behind x0, which always holds 0. It doesn’t wait for any input and needs no station and no execution. It is finished already.`:`#${d.id} ${d.ins.op} is a copy of ${RN(d.esrc)} (move elimination): ${RN(d.ins.rd)} now points at ${PN(d.pd)}, the register ${RN(d.esrc)} already uses, so it needs no new register, no station and no execution. It is finished already.`)).join('')+(stall?` Then stalled: ${stall}`:''):stall?`Stalled. ${stall}`:'Nothing to rename.';
   // 2 decode
   if(!S.dl.length&&S.fl.length){S.dl=S.fl;S.fl=[];for(const d of S.dl){d.st='D';d.wait='';mark(d,c,'D')}sn.dec=`Decoded ${S.dl.map(d=>`#${d.id} ${d.ins.op}`).join(', ')}: worked out each operation and the registers it uses.`+earlyBr(S,c,cfg)}
   else{for(const d of S.fl)d.wait='Waiting for the decode stage, which still holds older instructions.';sn.dec=S.dl.length?`Holding ${S.dl.map(d=>`#${d.id}`).join(', ')} because rename is stalled.`:'Empty.'}
