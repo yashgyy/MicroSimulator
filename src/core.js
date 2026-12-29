@@ -53,7 +53,7 @@ function init(P,cfg){
     mem:{...P.mem},cache:[0,1,2,3].map(()=>[{v:0},{v:0}]),lru:0,pred:Array(16).fill(1),all:[],
     act:new Set(),cm:[],redir:null,sn:{},memEv:[],excNow:null,predPc:null,updPc:null,
     btb:Array(cfg.btb||0).fill(null),btbHot:[],btbNew:[],ras:[],rasC:[],rasEv:[],lastT:{},cacheEv:[],
-    touch:{},ldWait:{},fPc0:null,fGot:[],init0:m0.slice(),rc:Array(N+FN).fill(0).map((_,p)=>m0.includes(p)?1:0),st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,replay:0,btbLook:0,btbHit:0,late:0,ret:0,retMis:0},done:!P.prog.length};
+    touch:{},ldWait:{},fPc0:null,fGot:[],init0:m0.slice(),cBy:[],rc:Array(N+FN).fill(0).map((_,p)=>m0.includes(p)?1:0),st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,replay:0,btbLook:0,btbHit:0,late:0,ret:0,retMis:0},done:!P.prog.length};
 }
 const mark=(d,c,L)=>{d.ev[c]=L};
 // integer and FP physical registers have separate free lists
@@ -201,6 +201,18 @@ function issue(S,c){
   return out;
 }
 
+// why each commit freed a register, or didn't: in full for the first, briefly for the rest
+function comWhy(S){
+  let full=1;
+  return S.cm.filter(d=>d.pd!=null&&d.old!=null&&d.old!==d.pd).map(d=>{
+    const r=RN(d.ins.rd),o=PN(d.old),b=d.oldBy,was=b?(b.zero?`the 0 that #${b.id} ${b.ins.op} set`:b.elim?`the old ${r}, copied by #${b.id} ${b.ins.op}`:`the old ${r}, from #${b.id} ${b.ins.op}`):`${r}’s starting value`;
+    const users=[...Array(NA).keys()].filter(q=>S.cmap[q]===d.old).map(RN);
+    if(!d.freed)return d.old===0?'':` ${o} held ${was}, but it isn’t freed: ${users.join(' and ')} still point${users.length>1?'':'s'} at it.`;
+    const gone=S.cm.find(e=>e.id>d.id&&e.old===d.pd&&e.freed),now=d.zero?`${r} now points at p0`:`${PN(d.pd)} now holds ${r}`;
+    if(full){full=0;return ` ${o} held ${was}${b?'':', from before the program ran'}. Now that the new ${r} in ${PN(d.pd)} is permanent, nothing can ever read the old one, so ${o} goes back to the free list.`+(gone?` (${PN(d.pd)} is replaced too, by #${gone.id} in this same cycle.)`:` ${PN(d.pd)} itself stays: it holds ${r} until a later write to ${r} commits.`)}
+    return ` Likewise ${o} (${was}) is freed, and ${now}.`;
+  }).join('');
+}
 function step(S){
   if(S.done)return;
   const c=++S.cycle,cfg=S.cfg,sn=S.sn={};
@@ -220,12 +232,12 @@ function step(S){
     S.rob.shift();n++;
     if(cfg.ras){if(I.t==='C'){if(S.rasC.length>=cfg.ras)S.rasC.shift();S.rasC.push(I.pc+1)}else if(I.t==='RT')S.rasC.pop()}
     if(I.t==='S'){S.mem[d.addr]=d.sval;S.touch[d.addr]={k:'w',id:d.id,c,val:d.sval};const r=storeLine(S,d.addr,c);S.cacheEv.push({k:'store',id:d.id,addr:d.addr,val:d.sval,set:r.set,way:r.way,op:I.op});S.memEv.push(`#${d.id} ${I.op} wrote ${fv(d.sval)} to ${hex(d.addr)} as it committed: into the L1 data cache (set ${r.set}, way ${r.way}${r.hit?'':', line allocated'}) and main memory`)}
-    if(d.pd!=null){if(d.elim)d.val=S.prf[d.pd];S.cmap[I.rd]=d.pd;S.rc[d.pd]=(S.rc[d.pd]||0)+1;d.freed=d.old!=null&&rel(S,d.old)}
+    if(d.pd!=null){if(d.elim)d.val=S.prf[d.pd];S.cmap[I.rd]=d.pd;S.cBy[I.rd]=d;S.rc[d.pd]=(S.rc[d.pd]||0)+1;d.freed=d.old!=null&&rel(S,d.old)}
     d.st='C';d.cAt=c;mark(d,c,'C');S.st.commit++;S.cm.push(d);S.act.add(I.t==='S'?'store':'commit');
   }
   S.free.sort((a,b)=>a-b);S.ffree.sort((a,b)=>a-b);
   if(S.excNow){const{d,k,h}=S.excNow;sn.com=`#${d.id} ${d.ins.op} raised an exception (${d.exc}) as it reached the head of the reorder buffer. It and the ${k} younger instructions are thrown away, so the registers hold exactly the values from before it. `+(h!=null?`Fetch jumps to the handler at ${hex(h*4)}.`:'There is no "handler:" label, so the program stops.')}
-  else sn.com=S.cm.length?`Retired ${S.cm.map(d=>`#${d.id} ${d.ins.op}`+(d.pd!=null?` (${VR(d.ins.rd,d.val)}${d.elim?(d.zero?', set to 0 by pointing at p0':`, sharing ${PN(d.pd)}`):''}${d.freed?`, frees ${PN(d.old)}`:d.old!==d.pd?`; ${PN(d.old)} is still used by another register`:''})`:'')).join(', ')} in program order. ${S.cm.length>1?'These results are':'This result is'} now permanent.${S.cm.filter(d=>d.pd!=null&&d.old!=null&&d.old!==d.pd).map(d=>{const r=RN(d.ins.rd),o=PN(d.old),was=d.oldW?`the old ${r}, from #${d.oldW.id}`:`${r}’s starting value, from before the program ran`;return d.freed?` ${o} held ${was}. Now that the new ${r} in ${PN(d.pd)} is permanent, nothing can ever read the old one, so ${o} goes back to the free list. ${PN(d.pd)} itself stays: it holds ${r} from now on, until a later write to ${r} commits.`:` ${o} held ${was}, but it isn’t freed: ${[...Array(NA).keys()].filter(q=>S.cmap[q]===d.old).map(RN).join(' and ')} still point${[...Array(NA).keys()].filter(q=>S.cmap[q]===d.old).length>1?'':'s'} at it.`}).join('')}`:S.rob.length?`Waiting: the oldest instruction, #${S.rob[0].id} ${S.rob[0].ins.op}, hasn't finished, and nothing may retire ahead of it.`:'Nothing in flight.';
+  else sn.com=S.cm.length?`Retired ${S.cm.map(d=>`#${d.id} ${d.ins.op}`+(d.pd!=null?` (${VR(d.ins.rd,d.val)}${d.elim?(d.zero?', set to 0 by pointing at p0':`, sharing ${PN(d.pd)}`):''}${d.freed?`, frees ${PN(d.old)}`:d.old===0&&d.pd!==0?'; p0 stays, as x0’s register':d.old!==d.pd?`; ${PN(d.old)} is still used by another register`:''})`:'')).join(', ')} in program order. ${S.cm.length>1?'These results are':'This result is'} now permanent.${comWhy(S)}`:S.rob.length?`Waiting: the oldest instruction, #${S.rob[0].id} ${S.rob[0].ins.op}, hasn't finished, and nothing may retire ahead of it.`:'Nothing in flight.';
   // 7 write back: results go on the common data bus into the physical register file
   const wbT=[],fin=[];for(const u of S.units)for(const d of u.ops)if(d.doneAt===c)fin.push(d);
   fin.sort((a,b)=>a.id-b.id);
@@ -271,7 +283,7 @@ function step(S){
     S.dl.shift();
     d.src=SRC[d.ins.t].map(f=>{const r=d.ins[f];if(!r)return{r,p:0,val:0,tag:null};const p=S.map[r],pr=S.pw[p];return pr&&(pr.st==='IQ'||pr.st==='EX')?{r,p,val:0,tag:pr,from:pr.id}:{r,p,val:S.prf[p],tag:null,from:pr?.id}});
     d.deps=[...new Set(d.src.map(s=>s.from).filter(Boolean))];
-    if(hasDest(d.ins))d.oldW=S.pw[S.map[d.ins.rd]]||null;
+    if(hasDest(d.ins)){const r=d.ins.rd;d.oldW=S.pw[S.map[r]]||null;d.oldBy=[...S.rob].reverse().find(e=>e.ins.rd===r&&e.pd!=null)||S.cBy[r]||null}
     if(cp){d.old=S.map[d.ins.rd];d.pd=S.map[ce];d.elim=1;d.esrc=ce;d.zero=ce===0;S.map[d.ins.rd]=d.pd;if(d.zero){d.src=[];d.deps=[];S.st.zero=(S.st.zero||0)+1}else S.st.elim=(S.st.elim||0)+1}
     else if(hasDest(d.ins)){d.old=S.map[d.ins.rd];d.pd=freeOf(S,d.ins.rd).shift();S.map[d.ins.rd]=d.pd;S.pw[d.pd]=d}
     d.wait='';d.rC=c;S.rob.push(d);mark(d,c,'R');ren.push(d);

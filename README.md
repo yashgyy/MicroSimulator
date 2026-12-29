@@ -36,7 +36,7 @@ It is a single static page with no dependencies: open `index.html` in a browser.
 | `src/core.js` | The simulator: parser, pipeline state and `step()` |
 | `src/view.js` | Drawing the schematic, the panels and the controls |
 | `build.sh` | Joins the files in `src/` into `index.html` |
-| `tests/` | `sim.test.js` (results of every example, no browser) and `browser.test.js` (smoke test with Playwright) |
+| `tests/` | `sim.test.js` (results of every example, no browser), `fuzz.test.js` (random programs against a reference) and `browser.test.js` (smoke test with Playwright) |
 
 `index.html` is built: edit the files in `src/`, then run `./build.sh` and commit both.
 
@@ -49,10 +49,16 @@ node tests/sim.test.js
 The simulator test runs every example and checks its cycle count and final registers against `tests/expected.json`. It also checks that the registers come out the same on other core layouts (in-order, 1-wide, 4-wide, a small reorder buffer, and so on), because the layout should change only the speed, never the answer. After an intended timing change, refresh the expected values with `node tests/sim.test.js --update` and check the diff.
 
 ```bash
+node tests/fuzz.test.js 3000
+```
+
+The fuzz test writes random programs (arithmetic, copies, zero idioms, loads and stores, branches, loops, calls, exceptions and FP) and runs each on a random core setup. It checks the result against a plain interpreter that runs one instruction at a time: the registers, the memory and the exact order of committed instructions must match. Every cycle it also checks the bookkeeping: free lists, the count of each physical register, and the reorder buffer and queue limits. Pass a seed as a second number to try other programs.
+
+```bash
 node tests/browser.test.js
 ```
 
-The browser test needs Playwright with Chromium. Both tests run on GitHub Actions on every push.
+The browser test needs Playwright with Chromium. All three tests run on GitHub Actions on every push.
 
 ## Adding an example
 

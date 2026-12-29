@@ -105,10 +105,10 @@ function unitBox(g,x,y,w,h,c,short){
   const ops=S.units.filter(u=>u.cls===g.g).flatMap(u=>u.ops).sort((a,b)=>a.id-b.id),busy=S.units.some(u=>u.cls===g.g&&u.busy>c);
   let o=`<rect class="un" x="${x}" y="${y}" width="${w}" height="${h}"/>${ST(x+8,y+18,5,short?g.short:g.name,'ut')}`;
   if(!ops.length)o+=T(x+10,y+h-12,busy?'busy':'idle','sm');
-  const n=short?1:2,ow=(w-16)/n-4;
+  const n=short?1:2,more=ops.length>n,ow=(w-16)/n-4;
   ops.slice(0,n).forEach((d,j)=>{const ox=x+8+j*(ow+4),lab=`#${d.id} ${d.ins.op}`,bw=ow-lab.length*7.3-16;
     o+=`<g class="${rowCls(d)}" data-id="${d.id}" data-k="p" style="--h:${hue(d.id)}"><title>#${d.id} ${esc(d.ins.text)}: cycle ${Math.max(0,c-d.issueAt)} of ${d.lat}${d.note?' · '+esc(d.note):''}</title><rect x="${ox}" y="${y+h-26}" width="${ow}" height="20" rx="3"/>${T(ox+5,y+h-11.5,`#${d.id} ${d.ins.op}`)}${bw>=8?`<rect class="pgb" x="${ox+ow-bw-5}" y="${y+h-18}" width="${bw}" height="5"/><rect class="pg" x="${ox+ow-bw-5}" y="${y+h-18}" width="${bw*Math.min(1,Math.max(0,c-d.issueAt)/d.lat)}" height="5"/>`:''}</g>`});
-  if(ops.length>n)o+=T(x+w-6,y+18,`+${ops.length-n}`,'sm','end');
+  if(more)o+=short?T(x+10,y+33,`+${ops.length-n} more`,'sm'):T(x+w-6,y+18,`+${ops.length-n}`,'sm','end');
   return o;
 }
 /* commit: what the instructions retiring this cycle made permanent, then what the oldest one left is waiting for */
@@ -165,10 +165,10 @@ function lsqBox(x,y,w,kind){
   const ev=S.cacheEv.filter(e=>e.id&&S.all[e.id-1]?.ins.t===kind);let say='',hot=1;
   const e0=ev[0];
   if(e0){const op=S.all[e0.id-1].ins.op;say=e0.k==='fwd'?`#${e0.id} ${op} gets ${fv(e0.val)} from sw #${e0.from}`:e0.k==='hit'?`#${e0.id} ${op}: L1 data cache hit`:e0.k==='miss'?`#${e0.id} ${op}: L1 miss, reads memory`:e0.k==='wait'?`#${e0.id} ${op}: line already coming`:`#${e0.id} ${op} writes ${fv(e0.val)} to memory`}
-  else if(st&&L.some(d=>d.ev[c]==='I'))say=`#${L.find(d=>d.ev[c]==='I').id} sw: address and data now known`;
+  else if(st&&L.some(d=>d.ev[c]==='I'))say=`#${L.find(d=>d.ev[c]==='I').id} sw: address and data known`;
   else if(S.renStall===(st?'store':'load')+' queue full')say='full, so rename waits';
   else{hot=0;const more=L.length-QR;say=more>0?`+${more} more`:flag?'⚑ went ahead of an unknown store':!L.length?'empty':st?'writes memory at commit':'data from a store or the cache'}
-  o+=T(x+10,y+QH-6,tr(say,Math.floor((w-16)/6.3)),'sm'+(hot?' hot':L.length?'':' dim'));
+  o+=T(x+10,y+QH-6,tr(say,Math.floor((w-16)/(hot?7:6.3))),'sm'+(hot?' hot':L.length?'':' dim'));
   return o;
 }
 /* PC register: where fetch reads next, and why it holds that value */
@@ -271,14 +271,14 @@ function diagramH(){
    if(hasLS()){const QH=QHn();o+=W(`740,${uTop+14} 760,${uTop+14} 760,${rsTop+QH/2} 778,${rsTop+QH/2}`,isd('S'))+W(`740,${uTop+36} 768,${uTop+36} 768,${rsTop+QH+22+QH/2} 778,${rsTop+QH+22+QH/2}`,isd('L'))}
    else o+=W(`740,${uTop+26} 778,${rsTop+60}`,A.has('mem')||A.has('store'))}
   // labels on the wires
-  o+=T(116,top+140,S.redir?.replay?'load replay: fetch it again':mis?'wrong guess: redirect fetch':'branch result','sm'+(mis?' hot':''));
-  if(exc)o+=T(420,top+fh+31,'exception: flush and redirect fetch','sm hot');
+  {const [l1,l2]=S.redir?.replay?['load replay:','fetch it again']:mis?['wrong guess:','redirect fetch']:['branch result',''];o+=T(116,top+(l2?134:140),l1,'sm'+(mis?' hot':''))+(l2?T(116,top+147,l2,'sm hot'):'')}
+  if(exc)o+=T(345,top+fh+12,'exception: flush and redirect fetch','sm hot');
   o+=ST(486,py-10,3,'Rename & dispatch')+stack(486,py,204,rnN,22,rnL,d=>[`#${d.id} ${d.ins.op}`,d.zero?`zero: ${RN(d.ins.rd)} → p0`:d.elim?`copy: ${RN(d.ins.rd)} → ${PN(d.pd)}`:d.pd!=null?`${RN(d.ins.rd)} → ${PN(d.pd)}`:'no result',false]);
   if(S.renStall)o+=T(492,py+rnN*22+14,'stalled: '+S.renStall,'sm hot');
   o+=T(530,opY-6,'to stations','sm')+T(124,opY-6,'operation bus','sm')+T(848,opnY+4,'operand buses','sm');
   o+=`<text x="30" y="${cdbY+24}" class="lb"><tspan class="num">7</tspan> Write back · common data bus</text>`+T(766,prfB+22,'results','sm');
   o+=T(868,regY-12,'commit map','sm')+T(868,prfY-12,'look up','sm');
-  o+=`<text class="sm" text-anchor="middle" transform="translate(999 ${(comY+rsTop)/2+40}) rotate(90)">store data</text>`;
+  o+=`<text class="sm" text-anchor="middle" transform="translate(996 ${(comY+rsTop)/2+40}) rotate(90)">store data</text>`;
   // branch predictor, program
   o+=`<text x="40" y="${top-14}" class="lb">Branch predictor</text>`+predBox(40,top,160,4).o;
   o+=`<text x="64" y="${top+176}" class="lb">Branch target buffer</text>`+bb.o;
@@ -340,7 +340,7 @@ function diagramV(){
   head(4,'Issue · reservation stations');
   G.forEach((g,i)=>{o+=T(cx(i),y+6,g.short,'sm');o+=stack(cx(i),y+12,cw,cf.iq,18,S.iq.filter(d=>grp(d.ins)===g.g),d=>[`#${d.id} ${d.ins.op}`,'',isWait(d,c)])});
   y+=12+cf.iq*18;G.forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y+2} ${cx(i)+cw/2},${y+22}`,A.has('iss:'+g.g)));y+=26;
-  G.forEach((g,i)=>o+=unitBox(g,cx(i),y,cw,50,c,true));y+=50;
+  G.forEach((g,i)=>o+=unitBox(g,cx(i),y,cw,60,c,true));y+=60;
   // 6 memory hangs off the load / store unit
   o+=W(`${cx(mi)+cw/2},${y} ${cx(mi)+cw/2},${y+18}`,A.has('mem')||A.has('store'));
   const k0=1,mx0=cx(k0),mw=X+Wd-mx0;let my=y+20;

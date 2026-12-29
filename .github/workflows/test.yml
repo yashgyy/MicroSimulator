@@ -12,6 +12,8 @@ jobs:
         run: ./build.sh && git diff --exit-code index.html
       - name: Simulator results
         run: node tests/sim.test.js
+      - name: Random programs against a reference
+        run: node tests/fuzz.test.js 5000
       - name: Browser smoke test
         run: |
           npm install --no-save playwright@1
