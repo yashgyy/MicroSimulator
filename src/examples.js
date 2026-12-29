@@ -8,11 +8,22 @@ const EXAMPLES=[
     mul  x3, x1, x2     # x3 = 6 * 7, takes 3 cycles
     addi x4, x3, 1      # waits for the multiply: x4 = 43
 `},
-{g:'Basics',name:'Swap two registers',cyc:1,tip:'Three copies swap x1 and x2.',src:`    li   x1, 1          # x1 = 1
+{g:'Basics',name:'Swap two registers',cyc:1,tip:'Three copies swap x1 and x2. Rename does each copy by pointing a name at a physical register that already holds the value (move elimination), so none of them runs on a unit: watch the register map.',src:`    li   x1, 1          # x1 = 1
     li   x2, 2          # x2 = 2
     add  x3, x1, x0     # keep a copy of x1
     add  x1, x2, x0     # x1 = 2
     add  x2, x3, x0     # x2 = 1
+`},
+{g:'Basics',name:'Copies for free (move elimination)',cyc:4,tip:'Each mv copies a register. Rename does it by pointing the new name at the physical register that already holds the value, so a copy never uses an integer unit, and the addi after it doesn\u2019t wait for it. This takes 11 cycles; if every copy ran on a unit like an add, it would take 15.',src:`# A chain where every other step is a copy.
+    li   x1, 1
+    mv   x2, x1         # copy: done at rename
+    addi x3, x2, 1      # x3 = 2
+    mv   x4, x3         # copy
+    addi x5, x4, 1      # x5 = 3
+    mv   x6, x5         # copy
+    addi x7, x6, 1      # x7 = 4
+    mv   x8, x7         # copy
+    addi x9, x8, 1      # x9 = 5
 `},
 {g:'Basics',name:'Add to a register, write it back',cyc:4,tip:'Each addi reads x1 and writes x1 again, so each one waits for the one before. Rename gives every new x1 its own physical register.',src:`    li   x1, 10         # x1 = 10
     addi x1, x1, 5      # read x1, add 5, write x1 again: x1 = 15

@@ -291,7 +291,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <h2>Program <a class="ref" href="isa.html">Instruction reference →</a></h2>
     <textarea id="src" spellcheck="false" aria-label="Assembly program"></textarea>
     <ul class="err" id="err"></ul>
-    <p class="isa" style="margin-top:12px">Registers <code>x0</code>–<code>x15</code> (<code>x0</code> is always 0) for whole numbers, and <code>f0</code>–<code>f15</code> for decimals. Instructions: <code>add sub and or xor slt sll mul div</code> <code>rd, rs1, rs2</code> · <code>addi slli</code> <code>rd, rs1, imm</code> · <code>li rd, imm</code> · <code>lw rd, off(rs1)</code> · <code>sw rs2, off(rs1)</code> · <code>beq bne blt bge rs1, rs2, label</code> · <code>j label</code> · <code>call label</code> (jumps and saves the return address in <code>x1</code>) · <code>ret</code> (jumps back to <code>x1</code>) · floating point: <code>fadd fsub fmul fdiv</code> <code>fd, fs1, fs2</code> · <code>fli fd, 2.5</code> · <code>flw fd, off(rs1)</code> · <code>fsw fs2, off(rs1)</code> · <code>fcvt fd, rs1</code> or <code>fcvt rd, fs1</code>. Put words in memory with <code>.data 0x100 5 6 7</code> (decimals like <code>1.5</code> work too). Comments start with <code>#</code>. Every instruction is explained in the <a href="isa.html">instruction reference</a>. Divide by zero, or a load or store to an address that isn't a multiple of 4 (or past 0xffff), raises an exception. Add a <code>handler:</code> label to catch it. The cycles each instruction takes are in the <a href="#lat">latency table</a>. Two integer units share the integer reservation stations. The L1 data cache has 4 sets of 2 ways with 16-byte lines.</p>
+    <p class="isa" style="margin-top:12px">Registers <code>x0</code>–<code>x15</code> (<code>x0</code> is always 0) for whole numbers, and <code>f0</code>–<code>f15</code> for decimals. Instructions: <code>add sub and or xor slt sll mul div</code> <code>rd, rs1, rs2</code> · <code>addi slli</code> <code>rd, rs1, imm</code> · <code>li rd, imm</code> · <code>mv rd, rs1</code> (copy) · <code>lw rd, off(rs1)</code> · <code>sw rs2, off(rs1)</code> · <code>beq bne blt bge rs1, rs2, label</code> · <code>j label</code> · <code>call label</code> (jumps and saves the return address in <code>x1</code>) · <code>ret</code> (jumps back to <code>x1</code>) · floating point: <code>fadd fsub fmul fdiv</code> <code>fd, fs1, fs2</code> · <code>fli fd, 2.5</code> · <code>flw fd, off(rs1)</code> · <code>fsw fs2, off(rs1)</code> · <code>fcvt fd, rs1</code> or <code>fcvt rd, fs1</code>. Put words in memory with <code>.data 0x100 5 6 7</code> (decimals like <code>1.5</code> work too). Comments start with <code>#</code>. Every instruction is explained in the <a href="isa.html">instruction reference</a>. Divide by zero, or a load or store to an address that isn't a multiple of 4 (or past 0xffff), raises an exception. Add a <code>handler:</code> label to catch it. The cycles each instruction takes are in the <a href="#lat">latency table</a>. Two integer units share the integer reservation stations. The L1 data cache has 4 sets of 2 ways with 16-byte lines.</p>
   </div>
   <div>
     <h2>Core settings</h2>
@@ -373,7 +373,7 @@ label{font-size:14px;color:var(--mut);display:flex;flex-direction:column;gap:4px
     <li><i></i><div><b>Branch target buffer</b> <em>used in 1</em> Remembers which addresses hold a branch, jump, call or return, and where it goes, so fetch can follow it straight away.</div></li>
     <li><i></i><div><b>Return address stack</b> <em>used in 1</em> Remembers where each call should return to, so fetch knows where a ret goes before it runs.</div></li>
     <li><i>2</i><div><b>Decode</b> Works out what each instruction does and which registers it uses; it also catches jumps fetch missed.</div></li>
-    <li><i>3</i><div><b>Rename & dispatch</b> Gives each result a fresh physical register, a reorder buffer slot and a reservation station.</div></li>
+    <li><i>3</i><div><b>Rename & dispatch</b> Gives each result a fresh physical register, a reorder buffer slot and a reservation station. A copy (<code>mv</code>, or an <code>add</code> with <code>x0</code>) is done right here instead: the new name just points at the physical register that already holds the value (move elimination).</div></li>
     <li><i></i><div><b>Register map</b> <em>used in 3</em> Says which physical register currently holds each of x1 to x15.</div></li>
     <li><i></i><div><b>Physical registers</b> <em>used in 3 and 7</em> The real storage for values; there are more of them than x registers, so instructions don’t clash over names.</div></li>
     <li><i></i><div><b>FP register map and FP physical registers</b> <em>used in 3 and 7</em> The same for <code>f0</code> to <code>f15</code>: decimals have their own map and their own registers, <code>fp0</code>, <code>fp1</code>, ….</div></li>
@@ -433,10 +433,12 @@ let NPRF=32;const PN=p=>p<NPRF?'p'+p:'fp'+(p-NPRF);
 // a value as the register holds it: FP registers always show a decimal point
 const fv=(v,f)=>{v=+v||0;return Number.isInteger(v)?(f?v.toFixed(1):String(v)):String(+v.toPrecision(6))},VR=(r,v)=>`${RN(r)} = ${fv(v,isF(r))}`;
 const BLOCK=new Set(['div','fdiv']);
-const OPS={add:['R','alu',(a,b)=>a+b|0],sub:['R','alu',(a,b)=>a-b|0],and:['R','alu',(a,b)=>a&b],or:['R','alu',(a,b)=>a|b],xor:['R','alu',(a,b)=>a^b],slt:['R','alu',(a,b)=>a<b?1:0],sll:['R','alu',(a,b)=>a<<(b&31)],mul:['R','mul',(a,b)=>Math.imul(a,b)],div:['R','div',(a,b)=>b?a/b|0:0],addi:['I','alu',(a,b)=>a+b|0],slli:['I','alu',(a,b)=>a<<(b&31)],li:['LI','alu'],lw:['L','mem'],sw:['S','mem'],fadd:['R','fadd',(a,b)=>a+b,'fff'],fsub:['R','fadd',(a,b)=>a-b,'fff'],fmul:['R','fmul',(a,b)=>a*b,'fff'],fdiv:['R','fdiv',(a,b)=>a/b,'fff'],fli:['LI','fmov',null,'f'],flw:['L','mem',null,'f'],fsw:['S','mem',null,'f'],fcvt:['CV','fcvt'],beq:['B','alu',(a,b)=>a===b],bne:['B','alu',(a,b)=>a!==b],blt:['B','alu',(a,b)=>a<b],bge:['B','alu',(a,b)=>a>=b],j:['J','alu'],call:['C','alu'],ret:['RT','alu']};
-const SRC={CV:['rs1'],R:['rs1','rs2'],I:['rs1'],LI:[],L:['rs1'],S:['rs1','rs2'],B:['rs1','rs2'],J:[],C:[],RT:['rs1']};
+const OPS={add:['R','alu',(a,b)=>a+b|0],sub:['R','alu',(a,b)=>a-b|0],and:['R','alu',(a,b)=>a&b],or:['R','alu',(a,b)=>a|b],xor:['R','alu',(a,b)=>a^b],slt:['R','alu',(a,b)=>a<b?1:0],sll:['R','alu',(a,b)=>a<<(b&31)],mul:['R','mul',(a,b)=>Math.imul(a,b)],div:['R','div',(a,b)=>b?a/b|0:0],addi:['I','alu',(a,b)=>a+b|0],slli:['I','alu',(a,b)=>a<<(b&31)],li:['LI','alu'],mv:['MV','alu'],lw:['L','mem'],sw:['S','mem'],fadd:['R','fadd',(a,b)=>a+b,'fff'],fsub:['R','fadd',(a,b)=>a-b,'fff'],fmul:['R','fmul',(a,b)=>a*b,'fff'],fdiv:['R','fdiv',(a,b)=>a/b,'fff'],fli:['LI','fmov',null,'f'],flw:['L','mem',null,'f'],fsw:['S','mem',null,'f'],fcvt:['CV','fcvt'],beq:['B','alu',(a,b)=>a===b],bne:['B','alu',(a,b)=>a!==b],blt:['B','alu',(a,b)=>a<b],bge:['B','alu',(a,b)=>a>=b],j:['J','alu'],call:['C','alu'],ret:['RT','alu']};
+const SRC={MV:['rs1'],CV:['rs1'],R:['rs1','rs2'],I:['rs1'],LI:[],L:['rs1'],S:['rs1','rs2'],B:['rs1','rs2'],J:[],C:[],RT:['rs1']};
 const UNITS=[['ALU 1','alu',['alu']],['ALU 2','alu',['alu']],['Mul / div','mul',['mul','div']],['Load / store','mem',['mem']],['FP add','fp',['fadd','fmov','fcvt']],['FP mul / div','fp',['fmul','fdiv']]];
-const hasDest=I=>/^(R|I|LI|L|C|CV)$/.test(I.t)&&I.rd!==0;
+const hasDest=I=>/^(R|I|LI|L|C|CV|MV)$/.test(I.t)&&I.rd!==0;
+// a copy from one integer register to another: rename does it by pointing both names at one physical register
+const copyOf=I=>!I.rd||isF(I.rd)?0:I.op==='mv'?I.rs1:I.op==='addi'&&I.imm===0?I.rs1:I.op==='add'?(I.rs2===0?I.rs1:I.rs1===0?I.rs2:0):0;
 // jumps that always change the pc: j, call (jump and save the return address in x1) and ret (jump to x1)
 const isJmp=I=>I.t==='J'||I.t==='C'||I.t==='RT',isCtl=I=>isJmp(I)||I.t==='B';
 const grp=I=>{const f=OPS[I.op][1];return f==='div'?'mul':/^f/.test(f)?'fp':f};
@@ -451,11 +453,22 @@ const EXAMPLES=[
     mul  x3, x1, x2     # x3 = 6 * 7, takes 3 cycles
     addi x4, x3, 1      # waits for the multiply: x4 = 43
 `},
-{g:'Basics',name:'Swap two registers',cyc:1,tip:'Three copies swap x1 and x2.',src:`    li   x1, 1          # x1 = 1
+{g:'Basics',name:'Swap two registers',cyc:1,tip:'Three copies swap x1 and x2. Rename does each copy by pointing a name at a physical register that already holds the value (move elimination), so none of them runs on a unit: watch the register map.',src:`    li   x1, 1          # x1 = 1
     li   x2, 2          # x2 = 2
     add  x3, x1, x0     # keep a copy of x1
     add  x1, x2, x0     # x1 = 2
     add  x2, x3, x0     # x2 = 1
+`},
+{g:'Basics',name:'Copies for free (move elimination)',cyc:4,tip:'Each mv copies a register. Rename does it by pointing the new name at the physical register that already holds the value, so a copy never uses an integer unit, and the addi after it doesn\u2019t wait for it. This takes 11 cycles; if every copy ran on a unit like an add, it would take 15.',src:`# A chain where every other step is a copy.
+    li   x1, 1
+    mv   x2, x1         # copy: done at rename
+    addi x3, x2, 1      # x3 = 2
+    mv   x4, x3         # copy
+    addi x5, x4, 1      # x5 = 3
+    mv   x6, x5         # copy
+    addi x7, x6, 1      # x7 = 4
+    mv   x8, x7         # copy
+    addi x9, x8, 1      # x9 = 5
 `},
 {g:'Basics',name:'Add to a register, write it back',cyc:4,tip:'Each addi reads x1 and writes x1 again, so each one waits for the one before. Rename gives every new x1 its own physical register.',src:`    li   x1, 10         # x1 = 10
     addi x1, x1, 5      # read x1, add 5, write x1 again: x1 = 15
@@ -980,7 +993,7 @@ function parse(src){
     const D=OPS[p.op];
     if(!D){errs.push(`Line ${p.ln+1}: unknown instruction "${p.op}"`);prog.push(null);continue}
     const a=p.args,I={op:p.op,t:D[0],ln:p.ln,pc:prog.length,rd:0,rs1:0,rs2:0,imm:0,target:0,labels:labAt[prog.length]||[]};
-    const need={R:3,I:3,LI:2,L:2,S:2,B:3,J:1,C:1,RT:0,CV:2}[I.t],K=D[3]||'xxx';
+    const need={R:3,I:3,LI:2,L:2,S:2,B:3,J:1,C:1,RT:0,CV:2,MV:2}[I.t],K=D[3]||'xxx';
     try{
       if(a.length!==need)throw need?`${p.op} takes ${need} operand${need>1?'s':''}`:`${p.op} takes no operands`;
       const R=(i,f,k='x')=>{const r=reg(a[i],k);if(r<0)throw k==='f'?`"${a[i]}" is not a floating-point register (${p.op} uses f0 to f15)`:`"${a[i]}" is not an integer register (x0 to x15)`;I[f]=r};
@@ -989,6 +1002,7 @@ function parse(src){
         case'R':R(0,'rd',K[0]);R(1,'rs1',K[1]);R(2,'rs2',K[2]);break;
         case'I':R(0,'rd');R(1,'rs1');I.imm=num(a[2]);break;
         case'LI':R(0,'rd',K[0]);I.imm=K[0]==='f'?dec(a[1]):num(a[1]);break;
+        case'MV':R(0,'rd');R(1,'rs1');break;
         case'CV':{const k=reg(a[0],'f')>=0?'f':'x';R(0,'rd',k);R(1,'rs1',k==='f'?'x':'f');break}
         case'L':case'S':{R(0,I.t==='L'?'rd':'rs2',K[0]);const m=/^(.*)\((.+)\)$/.exec(a[1]);if(!m)throw 'write the address as offset(register), like 4(x1)';I.imm=m[1].trim()?num(m[1]):0;const r=reg(m[2]);if(r<0)throw `"${m[2]}" is not a register`;I.rs1=r;break}
         case'B':R(0,'rs1');R(1,'rs2');I.target=lab(a[2]);break;
@@ -1015,11 +1029,13 @@ function init(P,cfg){
     mem:{...P.mem},cache:[0,1,2,3].map(()=>[{v:0},{v:0}]),lru:0,pred:Array(16).fill(1),all:[],
     act:new Set(),cm:[],redir:null,sn:{},memEv:[],excNow:null,predPc:null,updPc:null,
     btb:Array(cfg.btb||0).fill(null),btbHot:[],btbNew:[],ras:[],rasC:[],rasEv:[],lastT:{},cacheEv:[],
-    touch:{},ldWait:{},fPc0:null,fGot:[],st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,replay:0,btbLook:0,btbHit:0,late:0,ret:0,retMis:0},done:!P.prog.length};
+    touch:{},ldWait:{},fPc0:null,fGot:[],rc:Array(N+FN).fill(0).map((_,p)=>m0.includes(p)?1:0),st:{commit:0,br:0,mis:0,hit:0,miss:0,fwd:0,squash:0,exc:0,replay:0,btbLook:0,btbHit:0,late:0,ret:0,retMis:0},done:!P.prog.length};
 }
 const mark=(d,c,L)=>{d.ev[c]=L};
 // integer and FP physical registers have separate free lists
 const freeOf=(S,r)=>isF(r)?S.ffree:S.free,give=(S,p)=>(p<S.cfg.prf?S.free:S.ffree).push(p);
+// a physical register is freed only when no committed register name points at it any more
+const rel=(S,p)=>{S.rc[p]=Math.max(0,(S.rc[p]||0)-1);if(S.rc[p])return false;give(S,p);return true};
 const ready=(s,c)=>!s.tag||(s.tag.readyAt!=null&&c>=s.tag.readyAt);
 const val=s=>s.tag?s.tag.val:s.val;
 const victim=set=>set.find(x=>!x.v)||set.reduce((a,b)=>a.u<b.u?a:b);
@@ -1047,7 +1063,7 @@ function storeLine(S,addr,c){
 // throw away every instruction that matches, give back its physical register, and rebuild the map
 function squash(S,young,c,by){
   let k=0;
-  const kill=d=>{if(d.st==='X')return;d.st='X';d.by=by;mark(d,c,'X');if(d.pd!=null){give(S,d.pd);S.pw[d.pd]=null}k++};
+  const kill=d=>{if(d.st==='X')return;d.st='X';d.by=by;mark(d,c,'X');if(d.pd!=null&&!d.elim){give(S,d.pd);S.pw[d.pd]=null}k++};
   for(const q of['rob','iq','fl','dl']){S[q].filter(young).forEach(kill);S[q]=S[q].filter(d=>!young(d))}
   for(const u of S.units){u.ops.filter(young).forEach(d=>{kill(d);if(BLOCK.has(d.ins.op))u.busy=c});u.ops=u.ops.filter(d=>!young(d))}
   S.map=[...S.cmap];for(const d of S.rob)if(d.pd!=null)S.map[d.ins.rd]=d.pd;
@@ -1124,6 +1140,7 @@ function exec(S,d,u,c){
     case'R':if((I.op==='div'||I.op==='fdiv')&&b===0){d.exc='divide by zero';d.val=0;d.note='divide by zero!'}else d.val=D[2](a,b);break;
     case'I':d.val=D[2](a,I.imm);break;
     case'LI':d.val=I.imm;break;
+    case'MV':d.val=a;break;
     case'CV':d.val=isF(I.rd)?a:Math.trunc(a)|0;d.note=isF(I.rd)?`${a} as a decimal`:`${fv(a,1)} cut to a whole number`;break;
     case'B':d.taken=D[2](a,b);d.next=d.taken?I.target:I.pc+1;break;
     case'J':d.taken=true;d.next=I.target;break;
@@ -1179,12 +1196,12 @@ function step(S){
     S.rob.shift();n++;
     if(cfg.ras){if(I.t==='C'){if(S.rasC.length>=cfg.ras)S.rasC.shift();S.rasC.push(I.pc+1)}else if(I.t==='RT')S.rasC.pop()}
     if(I.t==='S'){S.mem[d.addr]=d.sval;S.touch[d.addr]={k:'w',id:d.id,c,val:d.sval};const r=storeLine(S,d.addr,c);S.cacheEv.push({k:'store',id:d.id,addr:d.addr,val:d.sval,set:r.set,way:r.way,op:I.op});S.memEv.push(`#${d.id} ${I.op} wrote ${fv(d.sval)} to ${hex(d.addr)} as it committed: into the L1 data cache (set ${r.set}, way ${r.way}${r.hit?'':', line allocated'}) and main memory`)}
-    if(d.pd!=null){S.cmap[I.rd]=d.pd;if(d.old)give(S,d.old)}
+    if(d.pd!=null){if(d.elim)d.val=S.prf[d.pd];S.cmap[I.rd]=d.pd;S.rc[d.pd]=(S.rc[d.pd]||0)+1;d.freed=d.old!=null&&rel(S,d.old)}
     d.st='C';d.cAt=c;mark(d,c,'C');S.st.commit++;S.cm.push(d);S.act.add(I.t==='S'?'store':'commit');
   }
   S.free.sort((a,b)=>a-b);S.ffree.sort((a,b)=>a-b);
   if(S.excNow){const{d,k,h}=S.excNow;sn.com=`#${d.id} ${d.ins.op} raised an exception (${d.exc}) as it reached the head of the reorder buffer. It and the ${k} younger instructions are thrown away, so the registers hold exactly the values from before it. `+(h!=null?`Fetch jumps to the handler at ${hex(h*4)}.`:'There is no "handler:" label, so the program stops.')}
-  else sn.com=S.cm.length?`Retired ${S.cm.map(d=>`#${d.id} ${d.ins.op}`+(d.pd!=null?` (${VR(d.ins.rd,d.val)}, frees ${PN(d.old)})`:'')).join(', ')} in program order. ${S.cm.length>1?'These results are':'This result is'} now permanent.`:S.rob.length?`Waiting: the oldest instruction, #${S.rob[0].id} ${S.rob[0].ins.op}, hasn't finished, and nothing may retire ahead of it.`:'Nothing in flight.';
+  else sn.com=S.cm.length?`Retired ${S.cm.map(d=>`#${d.id} ${d.ins.op}`+(d.pd!=null?` (${VR(d.ins.rd,d.val)}${d.elim?`, sharing ${PN(d.pd)}`:''}${d.freed?`, frees ${PN(d.old)}`:d.old!==d.pd?`; ${PN(d.old)} is still used by another register`:''})`:'')).join(', ')} in program order. ${S.cm.length>1?'These results are':'This result is'} now permanent.`:S.rob.length?`Waiting: the oldest instruction, #${S.rob[0].id} ${S.rob[0].ins.op}, hasn't finished, and nothing may retire ahead of it.`:'Nothing in flight.';
   // 7 write back: results go on the common data bus into the physical register file
   const wbT=[],fin=[];for(const u of S.units)for(const d of u.ops)if(d.doneAt===c)fin.push(d);
   fin.sort((a,b)=>a.id-b.id);
@@ -1219,24 +1236,26 @@ function step(S){
   // 3 rename and dispatch
   const ren=[];let stall='';S.renStall='';
   while(S.dl.length&&ren.length<cfg.w){
-    const d=S.dl[0],g=grp(d.ins);
+    const d=S.dl[0],g=grp(d.ins),cp=copyOf(d.ins);
     // a load or store also needs a free entry in the load or store queue, which it keeps until it commits
     const qk=d.ins.t==='L'||d.ins.t==='S'?d.ins.t:null,qn=qk&&S.rob.filter(e=>e.ins.t===qk).length,qmax=cfg.lsq||Infinity;let why='';
     if(S.rob.length>=cfg.rob){stall=`The reorder buffer is full (${cfg.rob} entries); it waits for the oldest instruction to commit.`;why='reorder buffer full'}
-    else if(!d.early&&S.iq.filter(e=>grp(e.ins)===g).length>=cfg.iq){stall=`The ${GN[g]} reservation stations are all taken (${cfg.iq}).`;why=GN[g]+' stations full'}
+    else if(!d.early&&!cp&&S.iq.filter(e=>grp(e.ins)===g).length>=cfg.iq){stall=`The ${GN[g]} reservation stations are all taken (${cfg.iq}).`;why=GN[g]+' stations full'}
     else if(qk&&qn>=qmax){const nm=qk==='L'?'load':'store';stall=`The ${nm} queue is full (${qmax} entries): every ${nm} keeps its entry until it commits, so this one waits for the oldest ${nm} to commit.`;why=nm+' queue full'}
-    else if(hasDest(d.ins)&&!freeOf(S,d.ins.rd).length){stall=isF(d.ins.rd)?`No free FP physical registers: all ${cfg.fprf||32} are in use until an older instruction commits and frees one.`:`No free physical registers: all ${cfg.prf} are in use until an older instruction commits and frees one.`;why=isF(d.ins.rd)?'no free FP registers':'no free registers'}
+    else if(hasDest(d.ins)&&!cp&&!freeOf(S,d.ins.rd).length){stall=isF(d.ins.rd)?`No free FP physical registers: all ${cfg.fprf||32} are in use until an older instruction commits and frees one.`:`No free physical registers: all ${cfg.prf} are in use until an older instruction commits and frees one.`;why=isF(d.ins.rd)?'no free FP registers':'no free registers'}
     if(stall){d.wait=stall;S.renStall=why;break}
     S.dl.shift();
     d.src=SRC[d.ins.t].map(f=>{const r=d.ins[f];if(!r)return{r,p:0,val:0,tag:null};const p=S.map[r],pr=S.pw[p];return pr&&(pr.st==='IQ'||pr.st==='EX')?{r,p,val:0,tag:pr,from:pr.id}:{r,p,val:S.prf[p],tag:null,from:pr?.id}});
     d.deps=[...new Set(d.src.map(s=>s.from).filter(Boolean))];
-    if(hasDest(d.ins)){d.old=S.map[d.ins.rd];d.pd=freeOf(S,d.ins.rd).shift();S.map[d.ins.rd]=d.pd;S.pw[d.pd]=d}
+    if(cp){d.old=S.map[d.ins.rd];d.pd=S.map[cp];d.elim=cp;S.map[d.ins.rd]=d.pd;S.st.elim=(S.st.elim||0)+1}
+    else if(hasDest(d.ins)){d.old=S.map[d.ins.rd];d.pd=freeOf(S,d.ins.rd).shift();S.map[d.ins.rd]=d.pd;S.pw[d.pd]=d}
     d.wait='';d.rC=c;S.rob.push(d);mark(d,c,'R');ren.push(d);
-    if(d.early){d.st='WB';d.wbAt=c;continue}
+    if(d.early||cp){d.st='WB';d.wbAt=c;continue}
     d.st='IQ';S.iq.push(d);
     S.act.add('op:'+g);if(d.src.some(s=>s.r&&!s.tag))S.act.add('opnd:'+g);
   }
-  sn.ren=ren.length?`Renamed ${ren.map(d=>`#${d.id} ${d.ins.op}`+(d.pd!=null?` (${RN(d.ins.rd)} → ${PN(d.pd)})`:'')).join(', ')}: ${ren.length>1?'each gets':'it gets'} a reorder buffer slot${ren.some(d=>d.pd!=null)?' and a free physical register for its result':''}, then goes to a reservation station.`+(stall?` Then stalled: ${stall}`:''):stall?`Stalled. ${stall}`:'Nothing to rename.';
+  const rn=ren.filter(d=>!d.elim),el=ren.filter(d=>d.elim);
+  sn.ren=ren.length?(rn.length?`Renamed ${rn.map(d=>`#${d.id} ${d.ins.op}`+(d.pd!=null?` (${RN(d.ins.rd)} → ${PN(d.pd)})`:'')).join(', ')}: ${rn.length>1?'each gets':'it gets'} a reorder buffer slot${rn.some(d=>d.pd!=null)?' and a free physical register for its result':''}, then goes to a reservation station.`:'')+el.map(d=>`${rn.length?' ':''}#${d.id} ${d.ins.op} is a copy of ${RN(d.elim)} (move elimination): ${RN(d.ins.rd)} now points at ${PN(d.pd)}, the register ${RN(d.elim)} already uses, so it needs no new register, no station and no execution. It is finished already.`).join('')+(stall?` Then stalled: ${stall}`:''):stall?`Stalled. ${stall}`:'Nothing to rename.';
   // 2 decode
   if(!S.dl.length&&S.fl.length){S.dl=S.fl;S.fl=[];for(const d of S.dl){d.st='D';d.wait='';mark(d,c,'D')}sn.dec=`Decoded ${S.dl.map(d=>`#${d.id} ${d.ins.op}`).join(', ')}: worked out each operation and the registers it uses.`+earlyBr(S,c,cfg)}
   else{for(const d of S.fl)d.wait='Waiting for the decode stage, which still holds older instructions.';sn.dec=S.dl.length?`Holding ${S.dl.map(d=>`#${d.id}`).join(', ')} because rename is stalled.`:'Empty.'}
@@ -1296,7 +1315,7 @@ function rebuild(keep){
 const hue=id=>(id*67)%360;
 const tr=(s,n)=>s.length>n?s.slice(0,Math.max(1,n-1))+'…':s;
 const T=(x,y,s,cls='',a)=>`<text x="${x}" y="${y}"${cls?` class="${cls}"`:''}${a?` text-anchor="${a}"`:''}>${esc(s)}</text>`;
-function vtxt(d){const I=d.ins;if(I.t==='B')return d.taken?'taken':'not taken';if(I.t==='J')return 'jump';if(I.t==='RT')return d.next!=null?`back to ${hex(d.next*4)}`:'';if(I.t==='C')return d.val!=null?`x1 = ${hex(d.val)} (return address)`:'';if(I.t==='S')return `${fv(d.sval,I.op==='fsw')} → ${hex(d.addr)}`;return hasDest(I)?VR(I.rd,d.val):''}
+function vtxt(d){const I=d.ins;if(I.t==='B')return d.taken?'taken':'not taken';if(I.t==='J')return 'jump';if(I.t==='RT')return d.next!=null?`back to ${hex(d.next*4)}`:'';if(I.t==='C')return d.val!=null?`x1 = ${hex(d.val)} (return address)`:'';if(I.t==='S')return `${fv(d.sval,I.op==='fsw')} → ${hex(d.addr)}`;if(d.elim&&d.st!=='C')return `${RN(I.rd)} → ${PN(d.pd)}, shared with ${RN(d.elim)} (a copy)`;return hasDest(I)?VR(I.rd,d.val):''}
 const ftag=d=>d.btbMiss?'not in BTB':d.ins.t==='B'?(d.predT?'guess T':'guess NT'):d.ins.t==='RT'?(d.rasSrc==='none'?'no guess':`${d.rasSrc==='ras'?'RAS':'BTB'} → ${hex(d.predNext*4)}`):d.ins.t==='C'?(S.cfg.ras?'push RAS':'BTB hit'):d.ins.t==='J'&&S.cfg.btb?'BTB hit':'';
 const isWait=(d,c)=>d.st==='IQ'&&!d.src.every(s=>ready(s,c+1));
 const NEW=/[FDRIWC!]/;
@@ -1356,7 +1375,7 @@ function predBox(x,y,w,max){
 const mapH=(fp,cols)=>Math.ceil((fp?REGS:REGS-1)/cols)*21.3;
 function regMap(x,y,w,cols,fp){
   const cw=w/cols,lo=fp?REGS:1,n=fp?REGS:REGS-1,rows=Math.ceil(n/cols);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${rows*21.3}"/>`;
-  for(let r=lo;r<lo+n;r++){const i=r-lo,cx=x+(i%cols)*cw,cy=y+Math.floor(i/cols)*21.3,p=S.map[r],ren=p!==S.cmap[r],d=ren&&S.pw[p];
+  for(let r=lo;r<lo+n;r++){const i=r-lo,cx=x+(i%cols)*cw,cy=y+Math.floor(i/cols)*21.3,p=S.map[r],ren=p!==S.cmap[r],d=ren&&([...S.rob].reverse().find(e=>e.ins.rd===r&&e.pd===p)||S.pw[p]);
     if(i%cols)o+=`<line class="sep" x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy+21.3}"/>`;
     const body=`<title>${RN(r)}: committed value ${fv(archVal(S,r),fp)} in ${PN(S.cmap[r])}${ren?`; newer instructions use ${PN(p)}`:''}</title>${T(cx+5,cy+15,RN(r),'rk')}${T(cx+cw-5,cy+15,ren?`→${PN(p)}`:fv(archVal(S,r),fp),ren?'r':'','end')}`;
     o+=d?`<g class="${rowCls(d)}" data-id="${d.id}" data-k="reg" style="--h:${hue(d.id)}"><rect x="${cx+1}" y="${cy+1}" width="${cw-2}" height="19.3"/>${body}</g>`:`<g>${body}</g>`}
@@ -1388,7 +1407,7 @@ function unitBox(g,x,y,w,h,c,short){
 const CMH=50;
 function commitBox(x,y,w){
   const c=S.cycle,cm=S.cm||[],n=Math.floor((w-16)/7.2);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${CMH}"/>`;
-  const eff=(d,long)=>{const I=d.ins,r=d.pd!=null?VR(I.rd,d.val):I.t==='S'?`${hex(d.addr)} = ${fv(d.sval,I.op==='fsw')}`:'';return long?`#${d.id} ${I.op}${r?' → '+r:' ✓'}${d.old?`, frees ${PN(d.old)}`:I.t==='S'?' in memory':''}`:`#${d.id} ${r||I.op+' ✓'}`};
+  const eff=(d,long)=>{const I=d.ins,r=d.pd!=null?VR(I.rd,d.val):I.t==='S'?`${hex(d.addr)} = ${fv(d.sval,I.op==='fsw')}`:'';return long?`#${d.id} ${I.op}${r?' → '+r:' ✓'}${d.freed?`, frees ${PN(d.old)}`:d.elim?`, shares ${PN(d.pd)}`:I.t==='S'?' in memory':''}`:`#${d.id} ${r||I.op+' ✓'}`};
   if(S.excNow){const d=S.excNow.d;o+=`<g class="rw on" data-id="${d.id}" data-k="p"><rect x="${x+2}" y="${y+2}" width="${w-4}" height="24"/>${T(x+8,y+18.5,tr(`⚠ #${d.id} ${d.ins.op}: ${d.exc}`,n))}</g>`}
   else if(cm.length){const cw=(w-4)/cm.length,m=Math.floor((cw-10)/7.2);cm.forEach((d,i)=>o+=chip(d,x+2+i*cw,y+2,cw-2,24,tr(eff(d,cm.length===1),m)))}
   else o+=T(x+10,y+18.5,'nothing commits this cycle','dim');
@@ -1546,7 +1565,7 @@ function diagramH(){
   // labels on the wires
   o+=T(116,top+140,S.redir?.replay?'load replay: fetch it again':mis?'wrong guess: redirect fetch':'branch result','sm'+(mis?' hot':''));
   if(exc)o+=T(420,top+fh+31,'exception: flush and redirect fetch','sm hot');
-  o+=ST(486,py-10,3,'Rename & dispatch')+stack(486,py,204,rnN,22,rnL,d=>[`#${d.id} ${d.ins.op}`,d.pd!=null?`${RN(d.ins.rd)} → ${PN(d.pd)}`:'no result',false]);
+  o+=ST(486,py-10,3,'Rename & dispatch')+stack(486,py,204,rnN,22,rnL,d=>[`#${d.id} ${d.ins.op}`,d.elim?`copy: ${RN(d.ins.rd)} → ${PN(d.pd)}`:d.pd!=null?`${RN(d.ins.rd)} → ${PN(d.pd)}`:'no result',false]);
   if(S.renStall)o+=T(492,py+rnN*22+14,'stalled: '+S.renStall,'sm hot');
   o+=T(530,opY-6,'to stations','sm')+T(124,opY-6,'operation bus','sm')+T(848,opnY+4,'operand buses','sm');
   o+=`<text x="30" y="${cdbY+24}" class="lb"><tspan class="num">7</tspan> Write back · common data bus</text>`+T(766,prfB+22,'results','sm');
@@ -1606,7 +1625,7 @@ function diagramV(){
   head(2,'Decode');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);y+=Math.max(2,cf.w)*22;
   const rnL=S.all.filter(d=>d.ev[c]==='R'),rnN=Math.max(2,cf.w);down(rnL.length,180,14);
   head(3,'Rename & dispatch',`${S.free.length} free physical registers`);
-  o+=stack(X,y,Wd,rnN,22,rnL,d=>[`#${d.id} ${d.ins.text}`,d.pd!=null?`${RN(d.ins.rd)} → ${PN(d.pd)}`:'no result',false]);y+=rnN*22;
+  o+=stack(X,y,Wd,rnN,22,rnL,d=>[`#${d.id} ${d.ins.text}`,d.elim?`copy → ${PN(d.pd)}`:d.pd!=null?`${RN(d.ins.rd)} → ${PN(d.pd)}`:'no result',false]);y+=rnN*22;
   o+=T(X+4,y+14,S.renStall?'stalled: '+S.renStall:rnL.length?'each gets a reorder buffer slot and a station':'',S.renStall?'sm hot':'sm');y+=20;down(any('op:'),180,14);
   const cw=(Wd-8*(nG-1))/nG,cx=i=>X+i*(cw+8);
   o+=W(`${cx(0)+cw/2},${y+4} ${cx(mi)+cw/2},${y+4}`,any('op:'),false);G.forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y+4} ${cx(i)+cw/2},${y+22}`,A.has('op:'+g.g)));y+=38;
@@ -1710,9 +1729,9 @@ function prfView(){
   rows.sort((a,b)=>a[0]-b[0]);
   if(!rows.length){$('prfv').innerHTML='<p class="empty">No instruction has a physical register yet. Press Step.</p>';return}
   $('prfv').innerHTML=`<p class="mvh">Each instruction that makes a result gets its own physical register at rename. It holds that value until a later write to the same register commits.${P.fp?' x registers use p0, p1, …; f registers use their own file, fp0, fp1, ….':''}</p><table class="mv pr"><thead><tr><th>Register</th><th>Written by</th><th>Value</th><th>Status</th></tr></thead><tbody>`+rows.map(([p,d,fr])=>{
-    const x=RN(d.ins.rd),rp=S.rob.find(e=>e.old===p&&e.pd!=null);
+    const nmP=[...Array(NA).keys()].filter(q=>S.map[q]===p).map(RN),x=RN(d.ins.rd),rp=S.rob.find(e=>e.old===p&&e.pd!=null);
     const val=fr||d.st==='WB'||d.st==='C'?`<b>${fv(S.prf[p],isF(d.ins.rd))}</b> <span class="dim">since cycle ${d.wbAt}</span>`:d.st==='EX'?`<span class="hot">on its way: arrives in cycle ${d.doneAt}</span>`:`<span class="dim">not yet: #${d.id} hasn’t run</span>`;
-    const role=fr?`<span class="dim">freed: #${fr.id} committed a newer ${x}</span>`:S.map[d.ins.rd]===p?`newest ${x}${S.cmap[d.ins.rd]===p?', committed':''}`:rp?`older ${x}: freed when #${rp.id} commits`:`older ${x}`;
+    const role=fr?`<span class="dim">freed: #${fr.id} committed a newer ${x}</span>`:nmP.length>1?`shared by ${nmP.join(' and ')} (a copy)`:S.map[d.ins.rd]===p?`newest ${x}${S.cmap[d.ins.rd]===p?', committed':''}`:rp?`older ${x}: freed when #${rp.id} commits`:`older ${x}`;
     const now=d.ev[c]==='W'?'mw':fr?'mf':d.ev[c]==='R'?'mr':'';
     return `<tr class="${now}"><td>${PN(p)}</td><td><span class="who" style="--h:${hue(d.id)}">#${d.id}</span> ${esc(d.ins.text)}</td><td>${val}</td><td>${role}</td></tr>`}).join('')+'</tbody></table>';
 }
@@ -1735,7 +1754,7 @@ function render(){
   $('scrub').max=total;$('scrub').value=c;
   $('back').disabled=c===0;$('step').disabled=S.done||c>=MAXC;
   const sd=sel&&S.all[sel-1];if(!sd)sel=null;memView();prfView();
-  $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],...(S.cfg.btb?[[`${st.btbHit} of ${st.btbLook}`,'found in the branch target buffer']]:[]),...(st.ret?[[`${st.retMis} of ${st.ret}`,'returns guessed wrong']]:[]),[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(S.cfg.spec||st.replay?[[st.replay,'loads replayed']]:[]),...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
+  $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],...(S.cfg.btb?[[`${st.btbHit} of ${st.btbLook}`,'found in the branch target buffer']]:[]),...(st.ret?[[`${st.retMis} of ${st.ret}`,'returns guessed wrong']]:[]),[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(S.cfg.spec||st.replay?[[st.replay,'loads replayed']]:[]),...(st.elim?[[st.elim,'copies eliminated']]:[]),...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
   const m=anim&&!matchMedia('(prefers-reduced-motion: reduce)').matches?snapPos():null;anim=false;
   const r=vert?diagramV():diagramH();
   $('dia').setAttribute('viewBox',`0 0 ${r.w} ${r.h}`);$('dia').classList.toggle('v',vert);$('dia').innerHTML=r.o;
@@ -1746,7 +1765,7 @@ function render(){
     const msg={F:sd.wait||'Just fetched. It moves to decode next cycle.',D:sd.wait||'Decoded. Next it is renamed and gets a reorder buffer slot.',IQ:sd.wait||'Every input is ready. It issues as soon as a unit is free.',EX:`Running in ${sd.fu}${sd.note?`: ${sd.note}`:''}. The result is ready in cycle ${sd.doneAt}.`,WB:sd.exc?`Finished with a problem (${sd.exc}). The exception is taken only when it reaches the head of the reorder buffer, in case an older branch turns out to be mispredicted.`:head===sd?'Finished, and the oldest instruction in flight. It commits next cycle.':`Finished (${vtxt(sd)}), but it can't commit until older #${head?.id} does. Results become permanent in program order.`,C:`Committed in cycle ${sd.cAt}${vtxt(sd)?`: ${vtxt(sd)}`:''}.`,X:`Thrown away ${by}.`,EXC:`Raised an exception in cycle ${sd.cAt} (${sd.exc}). It and everything after it were thrown away.`}[sd.st];
     const rows=[['Address',hex(I.pc*4)]];
     if(sd.src)sd.src.forEach(s=>rows.push([`Input ${RN(s.r)}`,s.r?`${PN(s.p)}${s.tag&&sd.st==='IQ'?`, from #${s.tag.id}${s.tag.readyAt!=null?`, ready in cycle ${s.tag.readyAt}`:''}`:` = ${fv(val(s),isF(s.r))}`}`:'0']));
-    if(sd.pd!=null)rows.push(['Result',`${RN(I.rd)} into ${PN(sd.pd)}; frees ${PN(sd.old)} when it commits`]);
+    if(sd.pd!=null)rows.push(['Result',sd.elim?`${RN(I.rd)} shares ${PN(sd.pd)} with ${RN(sd.elim)}: a copy, done at rename with no new register (move elimination)`:`${RN(I.rd)} into ${PN(sd.pd)}; frees ${PN(sd.old)} when it commits`]);
     if(I.t==='B')rows.push(['Prediction',`${sd.predT?'taken':'not taken'}${sd.taken!=null?`, actually ${sd.taken?'taken':'not taken'}`:''}`]);
     if(I.t==='C')rows.push(['Return address',`${hex((I.pc+1)*4)}, written to x1${S.cfg.ras?' and pushed onto the return address stack':''}`]);
     if(I.t==='RT')rows.push(['Guessed target',sd.rasSrc==='ras'?`${hex(sd.predNext*4)}, from the return address stack`:sd.rasSrc==='btb'?`${hex(sd.predNext*4)}, where it went last time`:'none']),sd.next!=null&&rows.push(['Actual target',hex(sd.next*4)]);

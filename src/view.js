@@ -21,7 +21,7 @@ function rebuild(keep){
 const hue=id=>(id*67)%360;
 const tr=(s,n)=>s.length>n?s.slice(0,Math.max(1,n-1))+'…':s;
 const T=(x,y,s,cls='',a)=>`<text x="${x}" y="${y}"${cls?` class="${cls}"`:''}${a?` text-anchor="${a}"`:''}>${esc(s)}</text>`;
-function vtxt(d){const I=d.ins;if(I.t==='B')return d.taken?'taken':'not taken';if(I.t==='J')return 'jump';if(I.t==='RT')return d.next!=null?`back to ${hex(d.next*4)}`:'';if(I.t==='C')return d.val!=null?`x1 = ${hex(d.val)} (return address)`:'';if(I.t==='S')return `${fv(d.sval,I.op==='fsw')} → ${hex(d.addr)}`;return hasDest(I)?VR(I.rd,d.val):''}
+function vtxt(d){const I=d.ins;if(I.t==='B')return d.taken?'taken':'not taken';if(I.t==='J')return 'jump';if(I.t==='RT')return d.next!=null?`back to ${hex(d.next*4)}`:'';if(I.t==='C')return d.val!=null?`x1 = ${hex(d.val)} (return address)`:'';if(I.t==='S')return `${fv(d.sval,I.op==='fsw')} → ${hex(d.addr)}`;if(d.elim&&d.st!=='C')return `${RN(I.rd)} → ${PN(d.pd)}, shared with ${RN(d.elim)} (a copy)`;return hasDest(I)?VR(I.rd,d.val):''}
 const ftag=d=>d.btbMiss?'not in BTB':d.ins.t==='B'?(d.predT?'guess T':'guess NT'):d.ins.t==='RT'?(d.rasSrc==='none'?'no guess':`${d.rasSrc==='ras'?'RAS':'BTB'} → ${hex(d.predNext*4)}`):d.ins.t==='C'?(S.cfg.ras?'push RAS':'BTB hit'):d.ins.t==='J'&&S.cfg.btb?'BTB hit':'';
 const isWait=(d,c)=>d.st==='IQ'&&!d.src.every(s=>ready(s,c+1));
 const NEW=/[FDRIWC!]/;
@@ -81,7 +81,7 @@ function predBox(x,y,w,max){
 const mapH=(fp,cols)=>Math.ceil((fp?REGS:REGS-1)/cols)*21.3;
 function regMap(x,y,w,cols,fp){
   const cw=w/cols,lo=fp?REGS:1,n=fp?REGS:REGS-1,rows=Math.ceil(n/cols);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${rows*21.3}"/>`;
-  for(let r=lo;r<lo+n;r++){const i=r-lo,cx=x+(i%cols)*cw,cy=y+Math.floor(i/cols)*21.3,p=S.map[r],ren=p!==S.cmap[r],d=ren&&S.pw[p];
+  for(let r=lo;r<lo+n;r++){const i=r-lo,cx=x+(i%cols)*cw,cy=y+Math.floor(i/cols)*21.3,p=S.map[r],ren=p!==S.cmap[r],d=ren&&([...S.rob].reverse().find(e=>e.ins.rd===r&&e.pd===p)||S.pw[p]);
     if(i%cols)o+=`<line class="sep" x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy+21.3}"/>`;
     const body=`<title>${RN(r)}: committed value ${fv(archVal(S,r),fp)} in ${PN(S.cmap[r])}${ren?`; newer instructions use ${PN(p)}`:''}</title>${T(cx+5,cy+15,RN(r),'rk')}${T(cx+cw-5,cy+15,ren?`→${PN(p)}`:fv(archVal(S,r),fp),ren?'r':'','end')}`;
     o+=d?`<g class="${rowCls(d)}" data-id="${d.id}" data-k="reg" style="--h:${hue(d.id)}"><rect x="${cx+1}" y="${cy+1}" width="${cw-2}" height="19.3"/>${body}</g>`:`<g>${body}</g>`}
@@ -113,7 +113,7 @@ function unitBox(g,x,y,w,h,c,short){
 const CMH=50;
 function commitBox(x,y,w){
   const c=S.cycle,cm=S.cm||[],n=Math.floor((w-16)/7.2);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${CMH}"/>`;
-  const eff=(d,long)=>{const I=d.ins,r=d.pd!=null?VR(I.rd,d.val):I.t==='S'?`${hex(d.addr)} = ${fv(d.sval,I.op==='fsw')}`:'';return long?`#${d.id} ${I.op}${r?' → '+r:' ✓'}${d.old?`, frees ${PN(d.old)}`:I.t==='S'?' in memory':''}`:`#${d.id} ${r||I.op+' ✓'}`};
+  const eff=(d,long)=>{const I=d.ins,r=d.pd!=null?VR(I.rd,d.val):I.t==='S'?`${hex(d.addr)} = ${fv(d.sval,I.op==='fsw')}`:'';return long?`#${d.id} ${I.op}${r?' → '+r:' ✓'}${d.freed?`, frees ${PN(d.old)}`:d.elim?`, shares ${PN(d.pd)}`:I.t==='S'?' in memory':''}`:`#${d.id} ${r||I.op+' ✓'}`};
   if(S.excNow){const d=S.excNow.d;o+=`<g class="rw on" data-id="${d.id}" data-k="p"><rect x="${x+2}" y="${y+2}" width="${w-4}" height="24"/>${T(x+8,y+18.5,tr(`⚠ #${d.id} ${d.ins.op}: ${d.exc}`,n))}</g>`}
   else if(cm.length){const cw=(w-4)/cm.length,m=Math.floor((cw-10)/7.2);cm.forEach((d,i)=>o+=chip(d,x+2+i*cw,y+2,cw-2,24,tr(eff(d,cm.length===1),m)))}
   else o+=T(x+10,y+18.5,'nothing commits this cycle','dim');
@@ -271,7 +271,7 @@ function diagramH(){
   // labels on the wires
   o+=T(116,top+140,S.redir?.replay?'load replay: fetch it again':mis?'wrong guess: redirect fetch':'branch result','sm'+(mis?' hot':''));
   if(exc)o+=T(420,top+fh+31,'exception: flush and redirect fetch','sm hot');
-  o+=ST(486,py-10,3,'Rename & dispatch')+stack(486,py,204,rnN,22,rnL,d=>[`#${d.id} ${d.ins.op}`,d.pd!=null?`${RN(d.ins.rd)} → ${PN(d.pd)}`:'no result',false]);
+  o+=ST(486,py-10,3,'Rename & dispatch')+stack(486,py,204,rnN,22,rnL,d=>[`#${d.id} ${d.ins.op}`,d.elim?`copy: ${RN(d.ins.rd)} → ${PN(d.pd)}`:d.pd!=null?`${RN(d.ins.rd)} → ${PN(d.pd)}`:'no result',false]);
   if(S.renStall)o+=T(492,py+rnN*22+14,'stalled: '+S.renStall,'sm hot');
   o+=T(530,opY-6,'to stations','sm')+T(124,opY-6,'operation bus','sm')+T(848,opnY+4,'operand buses','sm');
   o+=`<text x="30" y="${cdbY+24}" class="lb"><tspan class="num">7</tspan> Write back · common data bus</text>`+T(766,prfB+22,'results','sm');
@@ -331,7 +331,7 @@ function diagramV(){
   head(2,'Decode');o+=stack(X,y,Wd,Math.max(2,cf.w),22,S.dl,d=>[`#${d.id} ${d.ins.text}`,'',!!d.wait]);y+=Math.max(2,cf.w)*22;
   const rnL=S.all.filter(d=>d.ev[c]==='R'),rnN=Math.max(2,cf.w);down(rnL.length,180,14);
   head(3,'Rename & dispatch',`${S.free.length} free physical registers`);
-  o+=stack(X,y,Wd,rnN,22,rnL,d=>[`#${d.id} ${d.ins.text}`,d.pd!=null?`${RN(d.ins.rd)} → ${PN(d.pd)}`:'no result',false]);y+=rnN*22;
+  o+=stack(X,y,Wd,rnN,22,rnL,d=>[`#${d.id} ${d.ins.text}`,d.elim?`copy → ${PN(d.pd)}`:d.pd!=null?`${RN(d.ins.rd)} → ${PN(d.pd)}`:'no result',false]);y+=rnN*22;
   o+=T(X+4,y+14,S.renStall?'stalled: '+S.renStall:rnL.length?'each gets a reorder buffer slot and a station':'',S.renStall?'sm hot':'sm');y+=20;down(any('op:'),180,14);
   const cw=(Wd-8*(nG-1))/nG,cx=i=>X+i*(cw+8);
   o+=W(`${cx(0)+cw/2},${y+4} ${cx(mi)+cw/2},${y+4}`,any('op:'),false);G.forEach((g,i)=>o+=W(`${cx(i)+cw/2},${y+4} ${cx(i)+cw/2},${y+22}`,A.has('op:'+g.g)));y+=38;
@@ -435,9 +435,9 @@ function prfView(){
   rows.sort((a,b)=>a[0]-b[0]);
   if(!rows.length){$('prfv').innerHTML='<p class="empty">No instruction has a physical register yet. Press Step.</p>';return}
   $('prfv').innerHTML=`<p class="mvh">Each instruction that makes a result gets its own physical register at rename. It holds that value until a later write to the same register commits.${P.fp?' x registers use p0, p1, …; f registers use their own file, fp0, fp1, ….':''}</p><table class="mv pr"><thead><tr><th>Register</th><th>Written by</th><th>Value</th><th>Status</th></tr></thead><tbody>`+rows.map(([p,d,fr])=>{
-    const x=RN(d.ins.rd),rp=S.rob.find(e=>e.old===p&&e.pd!=null);
+    const nmP=[...Array(NA).keys()].filter(q=>S.map[q]===p).map(RN),x=RN(d.ins.rd),rp=S.rob.find(e=>e.old===p&&e.pd!=null);
     const val=fr||d.st==='WB'||d.st==='C'?`<b>${fv(S.prf[p],isF(d.ins.rd))}</b> <span class="dim">since cycle ${d.wbAt}</span>`:d.st==='EX'?`<span class="hot">on its way: arrives in cycle ${d.doneAt}</span>`:`<span class="dim">not yet: #${d.id} hasn’t run</span>`;
-    const role=fr?`<span class="dim">freed: #${fr.id} committed a newer ${x}</span>`:S.map[d.ins.rd]===p?`newest ${x}${S.cmap[d.ins.rd]===p?', committed':''}`:rp?`older ${x}: freed when #${rp.id} commits`:`older ${x}`;
+    const role=fr?`<span class="dim">freed: #${fr.id} committed a newer ${x}</span>`:nmP.length>1?`shared by ${nmP.join(' and ')} (a copy)`:S.map[d.ins.rd]===p?`newest ${x}${S.cmap[d.ins.rd]===p?', committed':''}`:rp?`older ${x}: freed when #${rp.id} commits`:`older ${x}`;
     const now=d.ev[c]==='W'?'mw':fr?'mf':d.ev[c]==='R'?'mr':'';
     return `<tr class="${now}"><td>${PN(p)}</td><td><span class="who" style="--h:${hue(d.id)}">#${d.id}</span> ${esc(d.ins.text)}</td><td>${val}</td><td>${role}</td></tr>`}).join('')+'</tbody></table>';
 }
@@ -460,7 +460,7 @@ function render(){
   $('scrub').max=total;$('scrub').value=c;
   $('back').disabled=c===0;$('step').disabled=S.done||c>=MAXC;
   const sd=sel&&S.all[sel-1];if(!sd)sel=null;memView();prfView();
-  $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],...(S.cfg.btb?[[`${st.btbHit} of ${st.btbLook}`,'found in the branch target buffer']]:[]),...(st.ret?[[`${st.retMis} of ${st.ret}`,'returns guessed wrong']]:[]),[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(S.cfg.spec||st.replay?[[st.replay,'loads replayed']]:[]),...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
+  $('figs').innerHTML=[[`${S.cfg.w}-wide`,S.cfg.w>1?`superscalar: up to ${S.cfg.w} instructions per stage each cycle`:'scalar: one instruction per stage each cycle'],[st.commit,'committed'],[c?(st.commit/c).toFixed(2):'0.00','instructions per cycle'],[`${st.mis} of ${st.br}`,'branches guessed wrong'],...(S.cfg.btb?[[`${st.btbHit} of ${st.btbLook}`,'found in the branch target buffer']]:[]),...(st.ret?[[`${st.retMis} of ${st.ret}`,'returns guessed wrong']]:[]),[`${st.miss} of ${st.miss+st.hit}`,'cache misses'],[st.squash,'thrown away'],...(S.cfg.spec||st.replay?[[st.replay,'loads replayed']]:[]),...(st.elim?[[st.elim,'copies eliminated']]:[]),...(st.exc?[[st.exc,'exceptions']]:[])].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
   const m=anim&&!matchMedia('(prefers-reduced-motion: reduce)').matches?snapPos():null;anim=false;
   const r=vert?diagramV():diagramH();
   $('dia').setAttribute('viewBox',`0 0 ${r.w} ${r.h}`);$('dia').classList.toggle('v',vert);$('dia').innerHTML=r.o;
@@ -471,7 +471,7 @@ function render(){
     const msg={F:sd.wait||'Just fetched. It moves to decode next cycle.',D:sd.wait||'Decoded. Next it is renamed and gets a reorder buffer slot.',IQ:sd.wait||'Every input is ready. It issues as soon as a unit is free.',EX:`Running in ${sd.fu}${sd.note?`: ${sd.note}`:''}. The result is ready in cycle ${sd.doneAt}.`,WB:sd.exc?`Finished with a problem (${sd.exc}). The exception is taken only when it reaches the head of the reorder buffer, in case an older branch turns out to be mispredicted.`:head===sd?'Finished, and the oldest instruction in flight. It commits next cycle.':`Finished (${vtxt(sd)}), but it can't commit until older #${head?.id} does. Results become permanent in program order.`,C:`Committed in cycle ${sd.cAt}${vtxt(sd)?`: ${vtxt(sd)}`:''}.`,X:`Thrown away ${by}.`,EXC:`Raised an exception in cycle ${sd.cAt} (${sd.exc}). It and everything after it were thrown away.`}[sd.st];
     const rows=[['Address',hex(I.pc*4)]];
     if(sd.src)sd.src.forEach(s=>rows.push([`Input ${RN(s.r)}`,s.r?`${PN(s.p)}${s.tag&&sd.st==='IQ'?`, from #${s.tag.id}${s.tag.readyAt!=null?`, ready in cycle ${s.tag.readyAt}`:''}`:` = ${fv(val(s),isF(s.r))}`}`:'0']));
-    if(sd.pd!=null)rows.push(['Result',`${RN(I.rd)} into ${PN(sd.pd)}; frees ${PN(sd.old)} when it commits`]);
+    if(sd.pd!=null)rows.push(['Result',sd.elim?`${RN(I.rd)} shares ${PN(sd.pd)} with ${RN(sd.elim)}: a copy, done at rename with no new register (move elimination)`:`${RN(I.rd)} into ${PN(sd.pd)}; frees ${PN(sd.old)} when it commits`]);
     if(I.t==='B')rows.push(['Prediction',`${sd.predT?'taken':'not taken'}${sd.taken!=null?`, actually ${sd.taken?'taken':'not taken'}`:''}`]);
     if(I.t==='C')rows.push(['Return address',`${hex((I.pc+1)*4)}, written to x1${S.cfg.ras?' and pushed onto the return address stack':''}`]);
     if(I.t==='RT')rows.push(['Guessed target',sd.rasSrc==='ras'?`${hex(sd.predNext*4)}, from the return address stack`:sd.rasSrc==='btb'?`${hex(sd.predNext*4)}, where it went last time`:'none']),sd.next!=null&&rows.push(['Actual target',hex(sd.next*4)]);
