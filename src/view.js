@@ -83,7 +83,7 @@ function regMap(x,y,w,cols,fp){
   const cw=w/cols,lo=fp?REGS:1,n=fp?REGS:REGS-1,rows=Math.ceil(n/cols);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${rows*21.3}"/>`;
   for(let r=lo;r<lo+n;r++){const i=r-lo,cx=x+(i%cols)*cw,cy=y+Math.floor(i/cols)*21.3,p=S.map[r],ren=p!==S.cmap[r],d=ren&&([...S.rob].reverse().find(e=>e.ins.rd===r&&e.pd===p)||S.pw[p]);
     if(i%cols)o+=`<line class="sep" x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy+21.3}"/>`;
-    const body=`<title>${RN(r)}: committed value ${fv(archVal(S,r),fp)} in ${PN(S.cmap[r])}${ren?`; newer instructions use ${PN(p)}`:''}</title>${T(cx+5,cy+15,RN(r),'rk')}${T(cx+cw-5,cy+15,ren?`→${PN(p)}`:fv(archVal(S,r),fp),ren?'r':'','end')}`;
+    const body=`<title>${RN(r)}: committed value ${fv(archVal(S,r),fp)} in ${PN(S.cmap[r])}${ren?`; newer instructions use ${PN(p)}${p===0?', which always holds 0':''}`:''}</title>${T(cx+5,cy+15,RN(r),'rk')}${T(cx+cw-5,cy+15,ren?`→${PN(p)}`:fv(archVal(S,r),fp),ren?'r':'','end')}`;
     o+=d?`<g class="${rowCls(d)}" data-id="${d.id}" data-k="reg" style="--h:${hue(d.id)}"><rect x="${cx+1}" y="${cy+1}" width="${cw-2}" height="19.3"/>${body}</g>`:`<g>${body}</g>`}
   for(let i=1;i<rows;i++)o+=`<line class="sep" x1="${x}" y1="${y+i*21.3}" x2="${x+w}" y2="${y+i*21.3}"/>`;
   return o;
@@ -96,7 +96,8 @@ function prfBox(x,y,w,fp){
     if(fr.has(p)){cls='pf';tip=`${PN(p)}: free`}
     else if(!arch.has(p)&&d){cls=d.st==='WB'?'pd':'pp';tip=d.st==='WB'?`${PN(p)}: ${VR(d.ins.rd,d.val)} from #${d.id}, not committed yet`:`${PN(p)}: waiting for #${d.id} ${d.ins.op}`}
     const live=cls==='pp'||cls==='pd';
-    o+=`<g class="pc ${cls}${live&&sel===d.id?' on':''}"${live?` data-id="${d.id}" style="--h:${hue(d.id)}"`:''}><title>${esc(tip)}</title><rect x="${cx+1.5}" y="${cy+1.5}" width="${cw-3}" height="14"/>${T(cx+cw/2,cy+12.5,PN(p),'','middle')}</g>`}
+    if(p===0)tip='p0: x0’s register, always 0. A zero idiom points its result here.'+(S.map.some((q,r)=>r&&q===0)?` Now also used by ${[...Array(NA).keys()].filter(r=>r&&S.map[r]===0).map(RN).join(', ')}.`:'');
+    o+=`<g class="pc ${cls}${live&&sel===d.id?' on':''}" data-p="${p}"${live?` data-id="${d.id}" style="--h:${hue(d.id)}"`:''}><title>${esc(tip)}</title><rect x="${cx+1.5}" y="${cy+1.5}" width="${cw-3}" height="14"/>${T(cx+cw/2,cy+12.5,p===0?'p0=0':PN(p),'','middle')}</g>`}
   return o;
 }
 function unitBox(g,x,y,w,h,c,short){
@@ -390,6 +391,7 @@ function trace(){
   const cons=S.all.filter(x=>x.st!=='X'&&x.deps?.includes(d.id)).map(x=>x.id);
   const tag=(ids,cls)=>{for(const i of ids)for(const e of document.querySelectorAll(`[data-id="${i}"]`))e.classList.add(cls)};
   tag([d.id],'tA');tag(d.deps||[],'tP');tag(cons,'tC');
+  if(d.elim&&d.pd!=null)for(const e of document.querySelectorAll(`#dia [data-p="${d.pd}"]`)){e.classList.add('tA');e.style.setProperty('--h',hue(d.id))}
   for(const e of document.querySelectorAll('#dia .cl.tL'))e.classList.remove('tL');
   let line=document.querySelector(`#dia .cl[data-pc="${d.ins.pc}"]`);
   if(!line&&hovPc!==d.ins.pc){hovPc=d.ins.pc;redrawDia();trace();return}
@@ -400,7 +402,7 @@ function trace(){
   const rd=srcs.map(s=>{const p=s.from&&S.all[s.from-1];const two=s.n>1?' (both inputs)':'';
     return p?`${RN(s.r)}${two} from ${nm(p,'sp')}${p.st==='IQ'||p.st==='EX'?' <span class="dim">not ready yet</span>':''}`:`${RN(s.r)}${two}, already committed`});
   const head=`<b>#${d.id} ${esc(d.ins.text)}</b>`;
-  const a=!d.src?'not renamed yet, so its inputs aren’t known':srcs.length?`gets ${rd.join(' and ')}`:'reads no registers';
+  const a=d.zero?`always gives 0, so it reads nothing: ${RN(d.ins.rd)} now points at <b>p0</b>, which always holds <b>0</b> (a zero idiom)`:d.elim?`a copy: ${RN(d.ins.rd)} now points at <b>${PN(d.pd)}</b>, the register ${RN(d.esrc)} uses`+(srcs.length?`, which gets its value ${rd[0].replace(/^[xf]\d+ /,'')}`:''):!d.src?'not renamed yet, so its inputs aren’t known':srcs.length?`gets ${rd.join(' and ')}`:'reads no registers';
   const b=cons.length?`its result is used by ${cons.map(i=>nm(S.all[i-1],'sc')).join(' ')}`:hasDest(d.ins)?'nothing uses its result yet':'';
   $('trace').innerHTML=[head,a,b].filter(Boolean).join(' · ');
 }
