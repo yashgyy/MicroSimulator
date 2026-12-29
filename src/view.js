@@ -93,6 +93,7 @@ function prfBox(x,y,w,fp){
   const lo=fp?S.cfg.prf:0,N=fp?FN():S.cfg.prf,cw=w/8,fr=new Set(fp?S.ffree:S.free),arch=new Set(S.cmap);let o=`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${prfH(fp)}"/>`;
   for(let i=0;i<N;i++){const p=lo+i,cx=x+(i%8)*cw,cy=y+Math.floor(i/8)*17,d=S.pw[p];
     let cls='pa',tip=`${PN(p)}: holds ${VR(S.cmap.indexOf(p),S.prf[p])} (committed); count ${S.rc[p]||0}`;
+    if(!d&&p&&arch.has(p))tip=`${PN(p)}: holds ${RN(S.cmap.indexOf(p))}’s starting value, ${fv(S.prf[p],isF(S.cmap.indexOf(p)))}, set before the program ran. It is freed when the first write to ${RN(S.cmap.indexOf(p))} commits; count ${S.rc[p]||0}`;
     if(fr.has(p)){cls='pf';tip=`${PN(p)}: free`}
     else if(!arch.has(p)&&d){cls=d.st==='WB'?'pd':'pp';tip=d.st==='WB'?`${PN(p)}: ${VR(d.ins.rd,d.val)} from #${d.id}, not committed yet`:`${PN(p)}: waiting for #${d.id} ${d.ins.op}`}
     const live=cls==='pp'||cls==='pd';
@@ -433,12 +434,16 @@ function stages(){
 function prfView(){
   const c=S.cycle,free=new Set(S.free),rows=[];
   const fr2=new Set(S.ffree);for(let p=0;p<S.pw.length;p++){const d=S.pw[p];if(d&&!free.has(p)&&!fr2.has(p))rows.push([p,d,0])}
-  for(const d of S.cm)if(d.old!=null&&S.pw[d.old])rows.push([d.old,S.pw[d.old],d]);
+  for(const d of S.cm)if(d.old!=null&&d.freed&&d.oldW)rows.push([d.old,d.oldW,d]);
   if(S.map.some((p,q)=>q&&p===0)||S.cmap.some((p,q)=>q&&p===0))rows.push([0,null,0]);
+  const isStart=p=>p&&!S.pw[p]&&S.init0.includes(p);
+  for(const e of S.rob)if(e.old!=null&&e.old!==e.pd&&!e.oldW&&isStart(e.old)&&!free.has(e.old)&&!rows.some(x=>x[0]===e.old))rows.push([e.old,'start',0]);
+  for(const d of S.cm)if(d.old!=null&&d.freed&&!d.oldW&&d.old&&S.init0.includes(d.old))rows.push([d.old,'start',d]);
   rows.sort((a,b)=>a[0]-b[0]);
   if(!rows.length){$('prfv').innerHTML='<p class="empty">No instruction has a physical register yet. Press Step.</p>';return}
-  $('prfv').innerHTML=`<p class="mvh">Each instruction that makes a result gets its own physical register at rename. It holds that value until a later write to the same register commits. <b>Count</b> is how many committed register names point at it; a copy makes two names share one register, and the register is freed only when the count reaches 0.${P.fp?' x registers use p0, p1, …; f registers use their own file, fp0, fp1, ….':''}</p><table class="mv pr"><thead><tr><th>Register</th><th>Written by</th><th>Value</th><th title="How many committed register names point at it. It is freed when this reaches 0.">Count</th><th>Status</th></tr></thead><tbody>`+rows.map(([p,d,fr])=>{
+  $('prfv').innerHTML=`<p class="mvh">Each instruction that makes a result gets its own physical register at rename. It holds that value until a later write to the same register commits. Before the program runs, every register name already needs a value (a program may read x5 before writing it), so x0–x15 start in p0–p15 holding their starting values, and only the other registers are free. <b>Count</b> is how many committed register names point at it; a copy makes two names share one register, and the register is freed only when the count reaches 0.${P.fp?' x registers use p0, p1, …; f registers use their own file, fp0, fp1, ….':''}</p><table class="mv pr"><thead><tr><th>Register</th><th>Written by</th><th>Value</th><th title="How many committed register names point at it. It is freed when this reaches 0.">Count</th><th>Status</th></tr></thead><tbody>`+rows.map(([p,d,fr])=>{
     const cn=[...Array(NA).keys()].filter(q=>S.cmap[q]===p).map(RN),cnt=S.rc[p]?`<b>${S.rc[p]}</b>${cn.length?` <span class="dim">${cn.join(', ')}</span>`:''}`:'<span class="dim">0, not committed yet</span>';
+    if(d==='start'){const q=S.init0.indexOf(p),n=RN(q),rp=S.rob.find(e=>e.old===p&&e.pd!=null);return `<tr class="${fr?'mf':''}"><td>${PN(p)}</td><td><span class="dim">${n}’s starting value</span></td><td><b>${fv(S.prf[p],isF(q))}</b> <span class="dim">from the start</span></td><td>${fr?'<b>0</b> <span class="dim">freed</span>':cnt}</td><td>${fr?`<span class="dim">freed: #${fr.id} committed a newer ${n}</span>`:rp?`older ${n}: freed when #${rp.id} commits`:'—'}</td></tr>`}
     if(!d)return `<tr><td>p0</td><td><span class="dim">x0: always 0</span></td><td><b>0</b></td><td>${cnt}</td><td>${[...Array(NA).keys()].filter(q=>q&&S.map[q]===0).map(RN).map(n=>n+' set to 0 here').join(', ')||'—'}</td></tr>`;
     const nmP=[...Array(NA).keys()].filter(q=>S.map[q]===p).map(RN),x=RN(d.ins.rd),rp=S.rob.find(e=>e.old===p&&e.pd!=null);
     const val=fr||d.st==='WB'||d.st==='C'?`<b>${fv(S.prf[p],isF(d.ins.rd))}</b> <span class="dim">since cycle ${d.wbAt}</span>`:d.st==='EX'?`<span class="hot">on its way: arrives in cycle ${d.doneAt}</span>`:`<span class="dim">not yet: #${d.id} hasn’t run</span>`;
